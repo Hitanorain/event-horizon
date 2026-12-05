@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>COSMIC OBSERVATORY — 天体物理实时模拟</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Fullscreen Shared WebGL2 Canvas -->
+  <canvas id="gl-canvas"></canvas>
+
+  <!-- Interactive 3D Labels Overlay (Solar System Scene) -->
+  <div id="solar-labels-layer" class="solar-labels-layer hud-element" style="display: none;"></div>
+
+  <!-- WebGL2 Error Fallback -->
+  <div id="error-overlay" class="error-overlay" style="display: none;"></div>
+
+  <!-- Cinema Mode Restore Button -->
+  <button id="btn-restore-hud" class="restore-hud-btn" title="退出纯净电影模式 (H)">
+    显示控制面板 (H)
+  </button>
+
+  <!-- Top-Left Brand Header + Cosmic Scene Switcher -->
+  <header class="hud-header hud-element">
+    <div class="brand-row">
+      <span class="brand-dot"></span>
+      <h1 id="brand-title">EVENT HORIZON</h1>
+      <span id="brand-badge" class="badge-gr">KERR · GR RAYTRACING</span>
+      <nav id="scene-switcher" class="scene-switcher" aria-label="天体场景切换"></nav>
+    </div>
+    <p id="preset-subtitle" class="preset-subtitle">Interstellar · 极速旋转超大质量黑洞</p>
+  </header>
+
+  <!-- Top-Left Compact Live Telemetry Strip -->
+  <section id="telemetry-bar" class="telemetry-bar hud-element" aria-label="实时天体物理遥测"></section>
+
+  <!-- Solar System Surface Inspection Card (Bottom-Left) -->
+  <section id="surface-card" class="surface-card hud-element" style="display: none;">
+    <div class="sc-header">
+      <h2 id="sc-title">地球 · Earth</h2>
+      <span id="sc-badge" class="sc-badge">液态水生命行星</span>
+    </div>
+    <p id="sc-desc" class="sc-desc"></p>
+    <div class="sc-grid">
+      <div class="sc-stat"><span>表面温度</span><strong id="sc-temp"></strong></div>
+      <div class="sc-stat"><span>赤道直径</span><strong id="sc-diam"></strong></div>
+      <div class="sc-stat"><span>大气成分</span><strong id="sc-atmos"></strong></div>
+      <div class="sc-stat"><span>轨道周期</span><strong id="sc-period"></strong></div>
+    </div>
+    <div class="sc-actions">
+      <button id="btn-surface-skim" class="sc-btn sc-btn-primary">✦ 放大进入表面近轨模拟</button>
+      <button id="btn-solar-overview" class="sc-btn">返回全景</button>
+    </div>
+  </section>
+
+  <!-- Top-Right Collapsible Glassmorphic Control Panel -->
+  <aside id="control-drawer" class="control-drawer hud-element">
+    <div class="drawer-header">
+      <span class="drawer-title">参数控制台</span>
+      <button id="btn-toggle-drawer" class="drawer-collapse-btn">收起参数 ›</button>
+    </div>
+
+    <div class="drawer-body">
+      <nav id="panel-tabs" class="panel-tabs"></nav>
+      <div id="tab-content" class="tab-content"></div>
+      <div id="controls-hint" class="controls-hint">
+        <span>拖拽旋转视角</span> · <span>滚轮缩放</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Dynamic Moon Quick-Focus Sub-Dock (Solar System) -->
+  <div id="moon-dock" class="moon-dock hud-element" style="display: none;"></div>
+
+  <!-- Bottom-Center Floating Preset / Celestial Focus Dock & Quick Tools -->
+  <footer class="bottom-dock hud-element">
+    <div id="preset-bar" class="preset-bar"></div>
+    <div class="dock-divider"></div>
+    <div class="quick-actions">
+      <button id="btn-pause" class="icon-btn" title="暂停模拟 (Space)">❚❚</button>
+      <button id="btn-audio" class="icon-btn" title="开启深空声景 (WebAudio)">♪</button>
+      <button id="btn-reset" class="icon-btn" title="重置相机视角 (R)">↺</button>
+      <button id="btn-screenshot" class="icon-btn" title="保存高清截图 (PNG)">◎</button>
+      <button id="btn-cinema" class="icon-btn" title="纯净电影模式 (H)">⛶</button>
+    </div>
+  </footer>
+
+  <!-- Cosmic Atlas Modal (Current Scenes + Future Expansion Roadmap) -->
+  <div id="atlas-modal" class="atlas-modal" role="dialog" aria-modal="true" aria-label="天体模拟图谱">
+    <div class="atlas-dialog">
+      <div class="atlas-header">
+        <div>
+          <span class="atlas-kicker">COSMIC OBSERVATORY · 天体模拟目录</span>
+          <h2>宇宙天体与宏观结构</h2>
+        </div>
+        <button id="btn-close-atlas" class="atlas-close-btn" title="关闭 (Esc)">✕</button>
+      </div>
+      <div id="atlas-grid" class="atlas-grid"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

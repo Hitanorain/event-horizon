@@ -1,0 +1,525 @@
+// Unified Cosmic Observatory UI Controller:
+// - Cosmic Atlas Scene Switcher & Future Wonders Roadmap Modal
+// - Dynamic Per-Scene Parameter Console (Black Hole & Solar System)
+// - Dynamic Telemetry Bar, Bottom Dock, Moon Sub-Dock & Planetary Surface Inspection Card
+
+import { PRESETS } from './presets.js';
+import { COSMIC_ATLAS } from './scenes/registry.js';
+
+const BLACKHOLE_TABS = [
+  { id: 'physics', label: '黑洞物理' },
+  { id: 'disk',    label: '吸积盘' },
+  { id: 'cosmos',  label: '周围天体' },
+  { id: 'optics',  label: '电影光学' },
+];
+
+const BLACKHOLE_CONTROLS = {
+  physics: [
+    { type: 'slider', key: 'mass',    label: '黑洞质量 (Mass)',         min: 0.45, max: 2.2,  step: 0.01, fmt: (v) => `${v.toFixed(2)} M₀` },
+    { type: 'slider', key: 'spin',    label: 'Kerr 自旋 (Spin a*)',     min: 0.0,  max: 0.998,step: 0.002,fmt: (v) => `${v.toFixed(3)} c` },
+    { type: 'slider', key: 'lensing', label: '引力透镜强度 (Lensing)',   min: 0.0,  max: 1.8,  step: 0.01, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'doppler', label: '多普勒聚束 (Doppler)',     min: 0.0,  max: 1.5,  step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  disk: [
+    { type: 'slider', key: 'diskDensity',     label: '吸积盘密度与亮度',         min: 0.0,  max: 2.0,   step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'diskTemp',        label: '等离子体温度 (Temp)',      min: 2200, max: 22000, step: 100,  fmt: (v) => `${Math.round(v).toLocaleString()} K` },
+    { type: 'slider', key: 'diskOuterRadius', label: '吸积盘外径 (Outer R)',     min: 5.5,  max: 16.0,  step: 0.1,  fmt: (v) => `${v.toFixed(1)} Rs` },
+    { type: 'slider', key: 'diskThickness',   label: '吸积盘厚度 (Thickness)',   min: 0.12, max: 0.85,  step: 0.01, fmt: (v) => `${v.toFixed(2)}` },
+    { type: 'slider', key: 'diskTurbulence',  label: '湍流丝状对比度',           min: 0.2,  max: 1.6,   step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'diskSpeed',       label: '吸积盘旋转速度',           min: 0.0,  max: 2.5,   step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'jetIntensity',    label: '相对论两极喷流 (Jets)',    min: 0.0,  max: 1.6,   step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  cosmos: [
+    { type: 'toggle', key: 'showPlanet',      label: '环绕系外行星 (Exoplanet)' },
+    { type: 'toggle', key: 'showCompanion',   label: '蓝巨星伴星 (Companion Star)' },
+    { type: 'toggle', key: 'showGalaxy',      label: '背景漩涡星系 (Spiral Galaxy)' },
+    { type: 'button', action: 'alignEinstein',label: '✦ 对齐背景星系 · 观测 Einstein Ring' },
+    { type: 'slider', key: 'orbitSpeed',      label: '周围天体公转速度',         min: 0.0,  max: 3.0,   step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'starDensity',     label: '深空星场密度',             min: 0.0,  max: 2.0,   step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'nebulaIntensity', label: '银河与星云亮度',           min: 0.0,  max: 2.0,   step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',           label: '电影相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'exposure',            label: '电影曝光 (Exposure)',        min: 0.5,  max: 2.2, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',      label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.8, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare',     label: '变形宽银幕炫光 (Anamorphic)', min: 0.0,  max: 1.6, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'chromaticAberration', label: '镜头色散 (Chromatic)',       min: 0.0,  max: 1.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'filmGrain',           label: '胶片颗粒 (Film Grain)',      min: 0.0,  max: 0.5, step: 0.01, fmt: (v) => `${Math.round(v * 200)}%` },
+    { type: 'slider', key: 'timeScale',           label: '时间流速 (Time Scale)',      min: 0.1,  max: 3.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'autoOrbitSpeed',      label: '自动环绕速度',               min: -0.5, max: 0.5, step: 0.02, fmt: (v) => `${v.toFixed(2)}` },
+    { type: 'quality' },
+  ],
+};
+
+const SOLAR_TABS = [
+  { id: 'system',  label: '星系与轨道' },
+  { id: 'surface', label: '表面与光学' },
+];
+
+const SOLAR_CONTROLS = {
+  system: [
+    { type: 'toggle', key: 'showOrbits',      label: '显示行星与卫星轨道线' },
+    { type: 'toggle', key: 'showLabels',      label: '显示天体交互标签' },
+    { type: 'toggle', key: 'autoOrbit',       label: '相机缓慢环绕 (Auto-Orbit)' },
+    { type: 'button', action: 'solarOverview',label: '☀ 返回太阳系全景视角' },
+    { type: 'slider', key: 'timeScale',       label: '轨道时间流速 (Time Scale)', min: 0.0, max: 4.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'planetScale',     label: '天体视觉比例 (Size Scale)', min: 0.5, max: 2.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'asteroidDensity', label: '小行星带与柯伊伯带密度',     min: 0.0, max: 1.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'autoOrbitSpeed',  label: '自动环绕速度',              min: -0.4,max: 0.4, step: 0.02, fmt: (v) => `${v.toFixed(2)}` },
+  ],
+  surface: [
+    { type: 'slider', key: 'solarActivity',   label: '太阳耀斑与日珥火舌强度',     min: 0.0, max: 2.0, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'sunCorona',       label: '太阳日冕光晕 (Sun Corona)',  min: 0.0, max: 1.5, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'surfaceDetail',   label: '近轨表面微观地貌 LOD',       min: 0.0, max: 1.5, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'atmosphereGlow',  label: '大气瑞利散射辉光',           min: 0.0, max: 1.8, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'cloudSpeed',      label: '云层与气旋流动速度',         min: 0.0, max: 3.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.6, max: 1.8, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0, max: 1.6, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0, max: 1.4, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
+export class UIController {
+  constructor(callbacks) {
+    this.cb = callbacks;
+    this.activeSceneId = 'blackhole';
+    this.activeState = null;
+    this.controls = new Map();
+    this.activeTab = 'physics';
+    this.panelOpen = true;
+    this.cinemaMode = false;
+
+    this._buildSceneSwitcher();
+    this._buildAtlasModal();
+    this._bindGlobalActions();
+    this._bindKeyboard();
+  }
+
+  _buildSceneSwitcher() {
+    const bar = document.getElementById('scene-switcher');
+    if (!bar) return;
+    bar.innerHTML = '';
+
+    for (const item of COSMIC_ATLAS) {
+      if (item.status !== 'active') continue;
+      const btn = document.createElement('button');
+      btn.className = 'scene-pill';
+      btn.dataset.scene = item.id;
+      btn.innerHTML = `<span class="scene-pill-icon">${item.icon}</span><span>${item.name}</span>`;
+      btn.addEventListener('click', () => this.cb.onSwitchScene(item.id));
+      bar.appendChild(btn);
+    }
+
+    const atlasBtn = document.createElement('button');
+    atlasBtn.className = 'scene-pill atlas-open-btn';
+    atlasBtn.id = 'btn-open-atlas';
+    atlasBtn.innerHTML = '<span>✦ 天体图谱</span>';
+    atlasBtn.title = '查看已上线与规划中的天体模拟场景';
+    atlasBtn.addEventListener('click', () => this.toggleAtlasModal(true));
+    bar.appendChild(atlasBtn);
+  }
+
+  _buildAtlasModal() {
+    const grid = document.getElementById('atlas-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+
+    for (const item of COSMIC_ATLAS) {
+      const card = document.createElement('div');
+      card.className = `atlas-card ${item.status === 'active' ? 'is-active-ready' : 'is-planned'}`;
+      card.dataset.scene = item.id;
+      card.style.setProperty('--card-accent', item.accent);
+      card.innerHTML = `
+        <div class="atlas-card-top">
+          <span class="atlas-icon">${item.icon}</span>
+          <span class="atlas-status-badge">${item.status === 'active' ? '已上线 · 可交互' : '规划中 · Roadmap'}</span>
+        </div>
+        <div class="atlas-card-category">${item.category}</div>
+        <h3 class="atlas-card-title">${item.name} <span>${item.enName}</span></h3>
+        <p class="atlas-card-desc">${item.summary}</p>
+        <div class="atlas-card-footer">
+          ${item.status === 'active' ? '<span class="atlas-enter-cta">进入实时模拟 →</span>' : '<span class="atlas-soon-cta">后续版本逐步扩展</span>'}
+        </div>
+      `;
+      if (item.status === 'active') {
+        card.addEventListener('click', () => {
+          this.toggleAtlasModal(false);
+          this.cb.onSwitchScene(item.id);
+        });
+      }
+      grid.appendChild(card);
+    }
+
+    const modal = document.getElementById('atlas-modal');
+    document.getElementById('btn-close-atlas').addEventListener('click', () => this.toggleAtlasModal(false));
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) this.toggleAtlasModal(false);
+    });
+  }
+
+  toggleAtlasModal(open) {
+    const modal = document.getElementById('atlas-modal');
+    if (!modal) return;
+    modal.classList.toggle('open', open);
+    if (open) {
+      document.querySelectorAll('.atlas-card').forEach((c) => {
+        c.classList.toggle('is-current', c.dataset.scene === this.activeSceneId);
+      });
+    }
+  }
+
+  bindScene(sceneId, scene) {
+    this.activeSceneId = sceneId;
+    this.activeState = scene.state;
+
+    // Update top header brand & active switcher pills
+    const meta = COSMIC_ATLAS.find((c) => c.id === sceneId) || COSMIC_ATLAS[0];
+    document.getElementById('brand-title').textContent = meta.enName;
+    document.getElementById('brand-badge').textContent = meta.badge;
+    document.documentElement.style.setProperty('--accent', meta.accent);
+
+    document.querySelectorAll('.scene-pill[data-scene]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.scene === sceneId);
+    });
+
+    // Rebuild parameter drawer tabs & controls for the active scene
+    const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS : SOLAR_TABS;
+    const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS : SOLAR_CONTROLS;
+    this.activeTab = tabs[0].id;
+    this._rebuildDrawer(tabs, specMap);
+
+    // Rebuild bottom dock for the active scene
+    const moonDock = document.getElementById('moon-dock');
+    const surfaceCard = document.getElementById('surface-card');
+
+    if (sceneId === 'blackhole') {
+      moonDock.style.display = 'none';
+      surfaceCard.style.display = 'none';
+      this._buildBlackHoleDock(scene.activePresetId);
+      const p = PRESETS[scene.activePresetId];
+      document.getElementById('preset-subtitle').textContent = p ? p.subtitle : meta.summary;
+      document.getElementById('controls-hint').innerHTML =
+        '<span>拖拽旋转视角</span> · <span>滚轮缩放</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+    } else {
+      this._buildSolarDock(scene.getPrimaryBodies(), scene.focusedId);
+      this.updateSolarFocusUI(scene.getFocusedBodyInfo());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>点击天体聚焦</span> · <span>滚轮放大看表面</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+    }
+
+    this.syncFromState();
+  }
+
+  _rebuildDrawer(tabs, specMap) {
+    this.controls.clear();
+    const tabsNav = document.getElementById('panel-tabs');
+    const contentWrap = document.getElementById('tab-content');
+    tabsNav.innerHTML = '';
+    contentWrap.innerHTML = '';
+    tabsNav.style.gridTemplateColumns = `repeat(${tabs.length}, 1fr)`;
+
+    tabs.forEach((tab, idx) => {
+      const tabBtn = document.createElement('button');
+      tabBtn.className = `panel-tab ${idx === 0 ? 'active' : ''}`;
+      tabBtn.dataset.tab = tab.id;
+      tabBtn.textContent = tab.label;
+      tabBtn.addEventListener('click', () => {
+        this.activeTab = tab.id;
+        tabsNav.querySelectorAll('.panel-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab.id));
+        contentWrap.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab.id}`));
+      });
+      tabsNav.appendChild(tabBtn);
+
+      const pane = document.createElement('div');
+      pane.id = `tab-${tab.id}`;
+      pane.className = `tab-pane ${idx === 0 ? 'active' : ''}`;
+
+      const items = specMap[tab.id] || [];
+      for (const spec of items) {
+        if (spec.type === 'toggle') {
+          const row = document.createElement('label');
+          row.className = 'toggle-row';
+          row.innerHTML = `
+            <span class="control-label">${spec.label}</span>
+            <span class="switch">
+              <input type="checkbox" />
+              <span class="switch-track"></span>
+            </span>
+          `;
+          const input = row.querySelector('input');
+          input.addEventListener('change', () => {
+            this.activeState[spec.key] = input.checked;
+            this.cb.onParamChange(spec.key, input.checked);
+          });
+          pane.appendChild(row);
+          this.controls.set(spec.key, { type: 'toggle', input });
+        } else if (spec.type === 'button') {
+          const btn = document.createElement('button');
+          btn.className = 'action-wide-btn';
+          btn.textContent = spec.label;
+          btn.addEventListener('click', () => this.cb.onSpecialAction(spec.action));
+          pane.appendChild(btn);
+        } else if (spec.type === 'slider') {
+          const group = document.createElement('div');
+          group.className = 'slider-group';
+          group.innerHTML = `
+            <div class="slider-header">
+              <span class="control-label">${spec.label}</span>
+              <span class="slider-value"></span>
+            </div>
+            <input type="range" min="${spec.min}" max="${spec.max}" step="${spec.step}" />
+          `;
+          const input = group.querySelector('input');
+          const valEl = group.querySelector('.slider-value');
+          input.addEventListener('input', () => {
+            const val = parseFloat(input.value);
+            this.activeState[spec.key] = val;
+            valEl.textContent = spec.fmt(val);
+            this._updateRangeFill(input);
+            this.cb.onParamChange(spec.key, val);
+          });
+          pane.appendChild(group);
+          this.controls.set(spec.key, { type: 'slider', input, valEl, fmt: spec.fmt });
+        } else if (spec.type === 'quality') {
+          const qGroup = document.createElement('div');
+          qGroup.className = 'quality-group';
+          qGroup.innerHTML = `
+            <span class="control-label">渲染画质 (Render Quality)</span>
+            <div class="segmented-control" id="quality-segmented">
+              <button data-quality="performance">流畅</button>
+              <button data-quality="high">电影</button>
+              <button data-quality="ultra">极致 Ultra</button>
+            </div>
+          `;
+          qGroup.querySelectorAll('button').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              this.activeState.quality = btn.dataset.quality;
+              this._syncQualityButtons();
+              this.cb.onQualityChange(btn.dataset.quality);
+            });
+          });
+          pane.appendChild(qGroup);
+        }
+      }
+
+      contentWrap.appendChild(pane);
+    });
+  }
+
+  _buildBlackHoleDock(activePresetId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    Object.values(PRESETS).forEach((preset) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${preset.id === activePresetId ? 'active' : ''}`;
+      btn.dataset.preset = preset.id;
+      btn.textContent = preset.name;
+      btn.title = preset.subtitle;
+      btn.addEventListener('click', () => {
+        this.setActiveBlackHolePreset(preset.id);
+        this.cb.onSelectBlackHolePreset(preset.id);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  setActiveBlackHolePreset(presetId) {
+    const preset = PRESETS[presetId];
+    if (preset) {
+      document.getElementById('preset-subtitle').textContent = preset.subtitle;
+    }
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.preset === presetId);
+    });
+  }
+
+  _buildSolarDock(primaryBodies, focusedId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    primaryBodies.forEach((body) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${body.id === focusedId ? 'active' : ''}`;
+      btn.dataset.body = body.id;
+      btn.textContent = body.name;
+      btn.title = `${body.name} (${body.enName}) · 点击聚焦，再次点击进入表面近轨`;
+      btn.addEventListener('click', () => {
+        this.cb.onFocusSolarBody(body.id);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  updateSolarFocusUI(info) {
+    if (this.activeSceneId !== 'solarsystem' || !info) return;
+    const { body, moons, isSurfaceView, parentBody } = info;
+
+    // Update top-left subtitle
+    const modeTag = isSurfaceView ? '近轨表面模拟中' : (body.id === 'sun' ? '太阳系全景轨道视图' : '行星轨道观测中');
+    document.getElementById('preset-subtitle').textContent =
+      `${body.name} ${body.enName} · ${body.facts.category} · ${modeTag}`;
+
+    // Highlight active primary planet (or moon's parent planet) in bottom dock
+    const activePrimaryId = body.type === 'moon' ? body.parent : body.id;
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.body === activePrimaryId);
+    });
+
+    // Dynamic Moon Sub-Dock
+    const moonDock = document.getElementById('moon-dock');
+    if (moons && moons.length > 0) {
+      moonDock.style.display = 'flex';
+      moonDock.innerHTML = `<span class="moon-dock-label">${parentBody ? parentBody.name : body.name}卫星</span>`;
+      moons.forEach((m) => {
+        const btn = document.createElement('button');
+        btn.className = `moon-btn ${m.id === body.id ? 'active' : ''}`;
+        btn.textContent = m.name;
+        btn.addEventListener('click', () => this.cb.onFocusSolarBody(m.id, false));
+        moonDock.appendChild(btn);
+      });
+    } else {
+      moonDock.style.display = 'none';
+    }
+
+    // Planetary Surface Inspection Card
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.toggle('is-surface-active', isSurfaceView);
+
+    document.getElementById('sc-title').textContent = `${body.name} · ${body.enName}`;
+    document.getElementById('sc-badge').textContent = isSurfaceView ? '● 表面模拟 LOD 激活' : body.facts.category;
+    document.getElementById('sc-desc').textContent = body.facts.surfaceDesc;
+    document.getElementById('sc-temp').textContent = body.facts.temp;
+    document.getElementById('sc-diam').textContent = body.facts.diameter;
+    document.getElementById('sc-atmos').textContent = body.facts.atmosphere;
+    document.getElementById('sc-period').textContent = body.facts.period;
+
+    const skimBtn = document.getElementById('btn-surface-skim');
+    skimBtn.textContent = isSurfaceView ? '✦ 已在近轨表面视角' : '✦ 放大进入表面近轨模拟';
+    skimBtn.classList.toggle('active', isSurfaceView);
+  }
+
+  _updateRangeFill(input) {
+    const min = parseFloat(input.min);
+    const max = parseFloat(input.max);
+    const val = parseFloat(input.value);
+    const pct = ((val - min) / Math.max(max - min, 1e-6)) * 100;
+    input.style.setProperty('--fill-pct', `${pct}%`);
+  }
+
+  _syncQualityButtons() {
+    if (!this.activeState) return;
+    document.querySelectorAll('#quality-segmented button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.quality === this.activeState.quality);
+    });
+  }
+
+  syncFromState() {
+    if (!this.activeState) return;
+    for (const [key, ctrl] of this.controls.entries()) {
+      const val = this.activeState[key];
+      if (val === undefined) continue;
+      if (ctrl.type === 'slider') {
+        ctrl.input.value = val;
+        ctrl.valEl.textContent = ctrl.fmt(val);
+        this._updateRangeFill(ctrl.input);
+      } else if (ctrl.type === 'toggle') {
+        ctrl.input.checked = !!val;
+      }
+    }
+    this._syncQualityButtons();
+    this._syncPauseButton();
+  }
+
+  _syncPauseButton() {
+    const btn = document.getElementById('btn-pause');
+    if (!btn || !this.activeState) return;
+    btn.classList.toggle('active', this.activeState.paused);
+    btn.innerHTML = this.activeState.paused ? '▶' : '❚❚';
+    btn.title = this.activeState.paused ? '继续模拟 (Space)' : '暂停模拟 (Space)';
+  }
+
+  _bindGlobalActions() {
+    const drawer = document.getElementById('control-drawer');
+    const toggleDrawerBtn = document.getElementById('btn-toggle-drawer');
+    toggleDrawerBtn.addEventListener('click', () => {
+      this.panelOpen = !this.panelOpen;
+      drawer.classList.toggle('collapsed', !this.panelOpen);
+      toggleDrawerBtn.textContent = this.panelOpen ? '收起参数 ›' : '‹ 展开参数';
+    });
+
+    document.getElementById('btn-pause').addEventListener('click', () => {
+      if (!this.activeState) return;
+      this.activeState.paused = !this.activeState.paused;
+      this._syncPauseButton();
+    });
+
+    const audioBtn = document.getElementById('btn-audio');
+    audioBtn.addEventListener('click', () => {
+      const enabled = this.cb.onToggleAudio();
+      audioBtn.classList.toggle('active', enabled);
+      audioBtn.title = enabled ? '静音深空声景' : '开启深空声景 (WebAudio)';
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => this.cb.onResetCamera());
+    document.getElementById('btn-screenshot').addEventListener('click', () => this.cb.onScreenshot());
+
+    document.getElementById('btn-surface-skim').addEventListener('click', () => this.cb.onSpecialAction('surfaceSkim'));
+    document.getElementById('btn-solar-overview').addEventListener('click', () => this.cb.onSpecialAction('solarOverview'));
+
+    const cinemaBtn = document.getElementById('btn-cinema');
+    const restoreBtn = document.getElementById('btn-restore-hud');
+    const setCinema = (val) => {
+      this.cinemaMode = val;
+      document.body.classList.toggle('cinema-mode', val);
+      cinemaBtn.classList.toggle('active', val);
+    };
+    cinemaBtn.addEventListener('click', () => setCinema(!this.cinemaMode));
+    restoreBtn.addEventListener('click', () => setCinema(false));
+  }
+
+  _bindKeyboard() {
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (this.activeState) {
+          this.activeState.paused = !this.activeState.paused;
+          this._syncPauseButton();
+        }
+      } else if (e.code === 'KeyH') {
+        this.cinemaMode = !this.cinemaMode;
+        document.body.classList.toggle('cinema-mode', this.cinemaMode);
+        document.getElementById('btn-cinema').classList.toggle('active', this.cinemaMode);
+      } else if (e.code === 'KeyR') {
+        this.cb.onResetCamera();
+      } else if (e.code === 'Escape') {
+        this.toggleAtlasModal(false);
+      }
+    });
+  }
+
+  renderTelemetry(items) {
+    const bar = document.getElementById('telemetry-bar');
+    if (!bar || !items) return;
+    // Update values without tearing down DOM if item count matches
+    if (bar.children.length !== items.length * 2 - 1) {
+      bar.innerHTML = items.map((it, idx) => `
+        <div class="tel-item">
+          <span class="tel-label">${it.label}</span>
+          <span class="tel-val ${it.accent ? 'tel-accent' : ''}">${it.value}</span>
+        </div>
+        ${idx < items.length - 1 ? '<div class="tel-divider"></div>' : ''}
+      `).join('');
+    } else {
+      const telItems = bar.querySelectorAll('.tel-item');
+      items.forEach((it, idx) => {
+        const el = telItems[idx];
+        el.querySelector('.tel-label').textContent = it.label;
+        const valEl = el.querySelector('.tel-val');
+        valEl.textContent = it.value;
+        valEl.classList.toggle('tel-accent', !!it.accent);
+      });
+    }
+  }
+}
