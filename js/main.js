@@ -4,6 +4,7 @@ import { HDRPostProcessor } from './postprocess.js';
 import { BlackHoleScene } from './scenes/blackhole/BlackHoleScene.js';
 import { SolarSystemScene } from './scenes/solarsystem/SolarSystemScene.js';
 import { GalaxyScene } from './scenes/galaxy/GalaxyScene.js';
+import { UniverseScene } from './scenes/universe/UniverseScene.js';
 import { CosmicAudio } from './audio.js';
 import { UIController } from './ui.js';
 
@@ -42,6 +43,11 @@ function boot() {
       galaxy: new GalaxyScene(gl, canvas, post, (lm) => {
         if (ui && activeSceneId === 'galaxy') {
           ui.updateGalaxyLandmarkUI(lm);
+        }
+      }),
+      universe: new UniverseScene(gl, canvas, post, (st) => {
+        if (ui && activeSceneId === 'universe') {
+          ui.updateUniverseStopUI(st);
         }
       }),
     };
@@ -88,6 +94,11 @@ function boot() {
       scenes.galaxy.focusLandmark(landmarkId);
     },
 
+    onFocusUniverseStop(stopId) {
+      if (activeSceneId !== 'universe') return;
+      scenes.universe.focusStop(stopId);
+    },
+
     onParamChange() {
       if (activeSceneId === 'blackhole') {
         scenes.blackhole.cancelTween();
@@ -105,11 +116,15 @@ function boot() {
       } else if (action === 'solarOverview') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSystemOverview();
         else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('overview');
+        else if (activeSceneId === 'universe') scenes.universe.focusStop('cosmicweb');
       } else if (action === 'surfaceSkim') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSurfaceInspection();
         else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
+        else if (activeSceneId === 'universe') scenes.universe.focusStop('localgroup');
       } else if (action === 'galaxySolar' && activeSceneId === 'galaxy') {
         scenes.galaxy.focusLandmark('solar');
+      } else if (action === 'uniLaniakea' && activeSceneId === 'universe') {
+        scenes.universe.focusStop('laniakea');
       }
     },
 

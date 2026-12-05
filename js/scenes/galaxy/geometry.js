@@ -27,7 +27,7 @@ function spiralAngle(r, basePhase) {
 // aPolar: (radius, baseAngle, yHeight, angularSpeed)
 // aStyle: (size, brightness, colorTemp01, kind: 0=disk/arm, 1=bar/bulge, 2=H-II knot, 3=halo/globular/magellanic)
 // aExtra: (armPhaseOffset, localOffsetX, localOffsetZ, seed)
-export function createGalaxyStarsBuffer(gl, totalStars = 115000) {
+export function createGalaxyStarsBuffer(gl, totalStars = 155000) {
   const rand = createRng(13703599);
 
   const polar = new Float32Array(totalStars * 4);
@@ -35,9 +35,17 @@ export function createGalaxyStarsBuffer(gl, totalStars = 115000) {
   const extra = new Float32Array(totalStars * 4);
 
   // 4 major Milky Way arms (Scutum-Centaurus, Perseus, Sagittarius-Carina, Norma-Outer)
-  // Two primary arms slightly stronger (barred grand-design structure)
   const armBaseAngles = [0.0, Math.PI, Math.PI * 0.52, Math.PI * 1.52];
-  const armWeights = [1.0, 1.0, 0.72, 0.72];
+  const armWeights = [1.0, 1.0, 0.74, 0.74];
+
+  // Feathery star-forming OB clusters / knots anchored along the 4 spiral arms (gives crisp granular texture!)
+  const armKnots = [];
+  for (let k = 0; k < 220; k++) {
+    const aIdx = k % 4;
+    const kr = 7.0 + Math.pow(rand(), 0.88) * 43.0;
+    const kBase = armBaseAngles[aIdx] + gauss(rand) * 0.10;
+    armKnots.push({ r: kr, armBase: kBase, spreadR: 0.8 + rand() * 1.8, spreadA: 0.03 + rand() * 0.065 });
+  }
 
   // Bar orientation angle (~27 deg relative to Sun-Center line)
   const barAngle = 0.42;
@@ -102,57 +110,59 @@ export function createGalaxyStarsBuffer(gl, totalStars = 115000) {
       kind = 1.0;
       offX = along;
       offZ = across;
-    } else if (p < 0.76) {
-      // 3. Four Major Logarithmic Spiral Arms + Orion-Cygnus Local Spur!
+    } else if (p < 0.80) {
+      // 3. Four Major Logarithmic Spiral Arms + Feathery OB Star Clusters + Orion-Cygnus Local Spur!
       const isOrion = rand() < 0.085;
       if (isOrion) {
-        // Local Orion Spur bridging around r = 22..31 kly right through Solar System (18.5, 0.25, 18.3)
         r = 21.0 + rand() * 11.0;
         const t = (r - 21.0) / 11.0;
-        // Pass cleanly through angle ~ 0.78 rad at r = 26 kly
-        const spAngle = 0.56 + t * 0.52 + gauss(rand) * 0.11;
+        const spAngle = 0.56 + t * 0.52 + gauss(rand) * 0.085;
         angle = spAngle;
         armBase = spAngle - Math.log(1.0 + r * 0.24) * 2.55;
+      } else if (rand() < 0.34) {
+        // Dense granular star-forming cluster knot along spiral arm (breaks up smooth bands into crisp feathers!)
+        const kn = armKnots[Math.floor(rand() * armKnots.length)];
+        r = Math.max(5.5, kn.r + gauss(rand) * kn.spreadR);
+        armBase = kn.armBase + gauss(rand) * kn.spreadA;
+        angle = spiralAngle(r, armBase);
       } else {
-        // Weighted pick among 4 main arms
         let pick = rand() * (armWeights[0] + armWeights[1] + armWeights[2] + armWeights[3]);
         let armIdx = 0;
         for (let a = 0; a < 4; a++) {
           pick -= armWeights[a];
           if (pick <= 0) { armIdx = a; break; }
         }
-        r = 6.5 + Math.pow(rand(), 0.88) * 45.5;
-        const spread = (0.14 + 0.18 * (r / 52.0)) * (armIdx < 2 ? 0.92 : 1.15);
+        r = 6.2 + Math.pow(rand(), 0.88) * 45.8;
+        // Tighter, crisper arm concentration so spiral arms read as gleaming rivers of individual stars!
+        const spread = (0.095 + 0.145 * (r / 52.0)) * (armIdx < 2 ? 0.90 : 1.12);
         const scatter = gauss(rand) * spread;
         armBase = armBaseAngles[armIdx] + scatter;
         angle = spiralAngle(r, armBase);
       }
 
-      // Thin star-forming disk thickness flares gently at outer rim
-      const diskH = 0.42 + 0.015 * r;
+      const diskH = 0.36 + 0.013 * r;
       y = gauss(rand) * diskH;
       omega = omegaAt(r);
 
-      // Young hot O/B blue supergiants & rare exquisite pink H-II star-forming knots in spiral arms
       const starType = rand();
-      if (starType < 0.011) {
-        // Exquisite rosy-magenta H-II ionized hydrogen star-forming knot (Orion/Carina-like)
+      if (starType < 0.009) {
+        // Exquisite rosy-magenta H-II ionized hydrogen star-forming knot
         kind = 2.0;
         temp = 0.95;
-        lum = 0.95 + rand() * 1.65;
-        size = 1.9 + rand() * 2.3;
-      } else if (starType < 0.48) {
-        // Crisp luminous blue-white O/B/A spiral arm star dust
-        temp = 0.66 + rand() * 0.34;
-        lum = 0.48 + Math.pow(rand(), 2.8) * 3.4;
-        size = 0.72 + Math.pow(rand(), 2.8) * 2.1;
+        lum = 0.95 + rand() * 1.55;
+        size = 1.6 + rand() * 2.1;
+      } else if (starType < 0.52) {
+        // Crisp glittering blue-white O/B/A spiral arm stars
+        temp = 0.64 + rand() * 0.36;
+        lum = 0.56 + Math.pow(rand(), 2.6) * 3.8;
+        size = 0.58 + Math.pow(rand(), 2.8) * 1.75;
       } else {
         // Warm ivory/gold F/G/K disk stars
         temp = 0.24 + rand() * 0.48;
-        lum = 0.28 + Math.pow(rand(), 3.2) * 1.9;
-        size = 0.60 + Math.pow(rand(), 3.0) * 1.5;
+        lum = 0.34 + Math.pow(rand(), 3.0) * 2.1;
+        size = 0.50 + Math.pow(rand(), 3.0) * 1.35;
       }
-    } else if (p < 0.91) {
+    } else if (p < 0.92) {
       // 4. Diffuse Exponential Thick Disk (fills inter-arm regions organically)
       r = Math.pow(rand(), 0.72) * 53.0;
       angle = rand() * Math.PI * 2;
@@ -281,46 +291,45 @@ export function createGalaxyCloudsMesh(gl, count, mode) {
     const seed = rand() * 100.0;
 
     if (mode === 'dust') {
-      // Dark carbonaceous dust lanes hug the inner concave shock edge of each spiral arm + equatorial belt!
+      // Finer, sharper dark carbonaceous dust veins hugging the inner shock edge of each spiral arm!
       const armIdx = i % 4;
-      r = 5.5 + Math.pow(rand(), 0.92) * 42.5;
-      // Offset slightly inward (-0.12 rad) so dark dust lanes carve dramatic silhouettes along spiral arms!
-      armBase = armBaseAngles[armIdx] - 0.10 + gauss(rand) * 0.14;
+      r = 5.2 + Math.pow(rand(), 0.92) * 42.5;
+      armBase = armBaseAngles[armIdx] - 0.09 + gauss(rand) * 0.10;
       angle = spiralAngle(r, armBase);
-      y = gauss(rand) * (0.36 + 0.008 * r);
-      size = 3.2 + rand() * 5.4 * (0.65 + 0.55 * (r / 48.0));
-      opacity = (0.22 + rand() * 0.34) * (1.0 - 0.35 * (r / 50.0));
+      y = gauss(rand) * (0.30 + 0.007 * r);
+      size = 1.6 + rand() * 2.8 * (0.65 + 0.50 * (r / 48.0));
+      opacity = (0.24 + rand() * 0.32) * (1.0 - 0.35 * (r / 50.0));
       tintType = rand();
       kind = 0.0;
     } else {
       const p = rand();
-      if (p < 0.22) {
-        // Golden glowing central Galactic Bulge & Bar gas
-        const along = gauss(rand) * 6.5;
-        const across = gauss(rand) * 2.8;
+      if (p < 0.26) {
+        // Golden glowing central Galactic Bulge & Bar unresolved starlight sheen
+        const along = gauss(rand) * 6.0;
+        const across = gauss(rand) * 2.4;
         const ca = Math.cos(barAngle), sa = Math.sin(barAngle);
         const bx = along * ca - across * sa;
         const bz = along * sa + across * ca;
         r = Math.hypot(bx, bz);
         angle = Math.atan2(bz, bx);
-        y = gauss(rand) * (1.8 * Math.exp(-r / 10.0) + 0.4);
-        size = 5.5 + rand() * 7.5;
-        opacity = (0.14 + rand() * 0.14) * Math.exp(-r / 16.0);
-        tintType = 0.0; // Warm golden core gas
+        y = gauss(rand) * (1.5 * Math.exp(-r / 9.5) + 0.32);
+        size = 3.2 + rand() * 4.2;
+        opacity = (0.11 + rand() * 0.11) * Math.exp(-r / 15.0);
+        tintType = 0.0;
         kind = 1.0;
         offX = along;
         offZ = across;
       } else if (p < 0.94) {
-        // Spiral arm luminous blue-violet reflection gas & rosy pink H-II nebulae
+        // Compact fine unresolved starlight sheen & crisp H-II knots (ZERO foggy cotton blobs!)
         const armIdx = Math.floor(rand() * 4);
-        r = 7.0 + Math.pow(rand(), 0.90) * 43.0;
-        armBase = armBaseAngles[armIdx] + gauss(rand) * 0.18;
+        r = 6.8 + Math.pow(rand(), 0.90) * 43.0;
+        armBase = armBaseAngles[armIdx] + gauss(rand) * 0.12;
         angle = spiralAngle(r, armBase);
-        y = gauss(rand) * (0.55 + 0.012 * r);
-        const isHII = rand() < 0.22;
-        size = isHII ? (2.2 + rand() * 3.6) : (4.8 + rand() * 7.2);
-        opacity = isHII ? (0.16 + rand() * 0.20) : (0.075 + rand() * 0.095);
-        tintType = isHII ? 2.0 : 1.0; // 1 = sapphire arm gas, 2 = rose-pink H-II nebula
+        y = gauss(rand) * (0.42 + 0.010 * r);
+        const isHII = rand() < 0.28;
+        size = isHII ? (1.1 + rand() * 1.9) : (1.9 + rand() * 2.6);
+        opacity = isHII ? (0.12 + rand() * 0.14) : (0.032 + rand() * 0.042);
+        tintType = isHII ? 2.0 : 1.0;
         kind = 0.0;
       } else {
         // Subtle glowing nebular glow inside LMC & SMC Magellanic Clouds!

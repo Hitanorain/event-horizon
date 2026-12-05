@@ -283,7 +283,8 @@ void sampleAccretionDisk(
   float filament = mix(0.62, pow(clamp(fbmVal * 1.15 + streaks * 0.42 + rings * 0.18 - 0.22, 0.0, 1.35), 1.45), uDiskTurbulence);
 
   // Hot inner core plasma ring right outside ISCO
-  float iscoBoost = exp(-pow((rXZ - rIn * 1.12) / (0.65 * Rs), 2.0)) * 0.85;
+  float iscoD = (rXZ - rIn * 1.12) / (0.65 * Rs);
+  float iscoBoost = exp(-(iscoD * iscoD)) * 0.85;
   float density = radialEnvelope * vertProfile * (filament + iscoBoost * 0.45) * uDiskDensity;
 
   // Novikov-Thorne temperature profile: hottest near inner edge, cooler outward

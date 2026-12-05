@@ -18,6 +18,14 @@ float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// Guard against RGBA16F half-float Inf / NaN from dense additive particle overlap
+vec3 safeSample(sampler2D tex, vec2 uv) {
+  vec3 c = texture(tex, uv).rgb;
+  bvec3 bad = bvec3(isnan(c.r) || isinf(c.r), isnan(c.g) || isinf(c.g), isnan(c.b) || isinf(c.b));
+  c = mix(c, vec3(32.0), bad);
+  return clamp(c, vec3(0.0), vec3(32.0));
+}
+
 vec3 softThreshold(vec3 c, float threshold) {
   float br = max(c.r, max(c.g, c.b));
   float knee = threshold * 0.55;
@@ -31,11 +39,11 @@ vec3 softThreshold(vec3 c, float threshold) {
 void main() {
   // 5-tap Karis-weighted anti-firefly downsample
   vec2 d = uTexelSize;
-  vec3 c0 = texture(uTexture, vUv).rgb;
-  vec3 c1 = texture(uTexture, vUv + vec2(-d.x, -d.y)).rgb;
-  vec3 c2 = texture(uTexture, vUv + vec2( d.x, -d.y)).rgb;
-  vec3 c3 = texture(uTexture, vUv + vec2(-d.x,  d.y)).rgb;
-  vec3 c4 = texture(uTexture, vUv + vec2( d.x,  d.y)).rgb;
+  vec3 c0 = safeSample(uTexture, vUv);
+  vec3 c1 = safeSample(uTexture, vUv + vec2(-d.x, -d.y));
+  vec3 c2 = safeSample(uTexture, vUv + vec2( d.x, -d.y));
+  vec3 c3 = safeSample(uTexture, vUv + vec2(-d.x,  d.y));
+  vec3 c4 = safeSample(uTexture, vUv + vec2( d.x,  d.y));
 
   float w0 = 1.0 / (1.0 + luma(c0));
   float w1 = 1.0 / (1.0 + luma(c1));
@@ -190,6 +198,12 @@ float hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+vec3 safeSceneSample(sampler2D tex, vec2 uv) {
+  vec3 c = texture(tex, uv).rgb;
+  bvec3 bad = bvec3(isnan(c.r) || isinf(c.r), isnan(c.g) || isinf(c.g), isnan(c.b) || isinf(c.b));
+  return clamp(mix(c, vec3(32.0), bad), vec3(0.0), vec3(48.0));
+}
+
 void main() {
   vec2 centered = vUv - 0.5;
   float r2 = dot(centered, centered);
@@ -198,15 +212,15 @@ void main() {
   vec3 sceneCol;
   if (uChromaticAberration > 0.005) {
     vec2 caOffset = centered * r2 * 0.016 * uChromaticAberration;
-    sceneCol.r = texture(uSceneTex, vUv + caOffset).r;
-    sceneCol.g = texture(uSceneTex, vUv).g;
-    sceneCol.b = texture(uSceneTex, vUv - caOffset).b;
+    sceneCol.r = safeSceneSample(uSceneTex, vUv + caOffset).r;
+    sceneCol.g = safeSceneSample(uSceneTex, vUv).g;
+    sceneCol.b = safeSceneSample(uSceneTex, vUv - caOffset).b;
   } else {
-    sceneCol = texture(uSceneTex, vUv).rgb;
+    sceneCol = safeSceneSample(uSceneTex, vUv);
   }
 
-  vec3 bloom = texture(uBloomTex, vUv).rgb;
-  vec3 flare = texture(uAnamorphicTex, vUv).rgb;
+  vec3 bloom = safeSceneSample(uBloomTex, vUv);
+  vec3 flare = safeSceneSample(uAnamorphicTex, vUv);
 
   // Combine linear HDR light
   vec3 hdr = sceneCol

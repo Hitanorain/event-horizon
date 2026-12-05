@@ -7,6 +7,7 @@
 - 黑洞视界直达：https://hitanorain.github.io/event-horizon/#blackhole
 - 太阳系直达：https://hitanorain.github.io/event-horizon/#solarsystem
 - 银河系直达：https://hitanorain.github.io/event-horizon/#galaxy
+- 可观测宇宙直达：https://hitanorain.github.io/event-horizon/#universe
 
 ## 已上线场景
 
@@ -29,6 +30,12 @@
 - 体积旋臂发射星云（H-II 恒星诞生区）与双层暗色星际尘埃吸收带（侧视可见标志性暗尘埃裂带横贯银心）
 - 银晕球状星团群与大、小麦哲伦伴星系（LMC / SMC）
 - 太阳系精准定位脉冲环（距银心约 2.6 万光年）与 6 大银河地标一键飞抵视角，支持实时调节旋臂缠绕紧度、银棒强度、尘埃厚度与恒星粒子密度
+
+### 4. 可观测宇宙（Observable Universe · 930 亿光年）
+- **本星系群与邻近著名星系**：银河系、仙女座星系（M31）、三角座星系（M33）、涡状星系（M51）、草帽星系（M104）、风车星系（M101）、半人马座 A 及室女座巨椭圆星系 M87
+- **拉尼亚凯亚超星系团（Laniakea）**：320 条三维动态发光引力流线，模拟星系群如支流汇向「巨引源（Great Attractor）」
+- **十亿光年大尺度结构**：夏普力超星系团、英仙-双鱼超星系团、13.8 亿光年史隆长城与牧夫座巨洞（Boötes Void）
+- **930 亿光年暗物质宇宙网（Cosmic Web）与 CMB 视界**：基于三维 Voronoi 纤维演化生成的 14 万+ 星系节点与暗物质细丝网络，外层包裹普朗克卫星风格的宇宙微波背景辐射（CMB）半透明视界球壳
 
 ## 离线单文件版本
 运行以下命令即可将项目打包为可离线双击运行的单个 HTML 文件 `cosmic-observatory-standalone.html`：

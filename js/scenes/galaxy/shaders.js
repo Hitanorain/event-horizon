@@ -346,15 +346,15 @@ void main() {
   float intensity;
 
   if (vKind > 0.5) {
-    // Soft glowing pink H-II ionized emission nebula knot
-    intensity = exp(-r2 * 4.2) * smoothstep(1.0, 0.25, r);
+    // Crisp compact glowing pink H-II ionized emission nebula knot
+    intensity = exp(-r2 * 6.5) * smoothstep(1.0, 0.25, r);
   } else {
-    // Pinpoint crisp star core + delicate halo + subtle 4-point diffraction spikes on bright OB supergiants
-    float core = exp(-r2 * 16.0);
-    float halo = exp(-r * 3.8) * 0.36;
-    float crossSpike = exp(-abs(uv.x) * 14.0) * exp(-abs(uv.y) * 2.6)
-                     + exp(-abs(uv.y) * 14.0) * exp(-abs(uv.x) * 2.6);
-    intensity = core + halo + crossSpike * 0.24 * vSparkle;
+    // Razor-sharp diamond pinpoint star core + minimal crisp halo + subtle 4-point diffraction spikes
+    float core = exp(-r2 * 26.0);
+    float halo = exp(-r * 5.2) * 0.24;
+    float crossSpike = exp(-abs(uv.x) * 16.0) * exp(-abs(uv.y) * 2.8)
+                     + exp(-abs(uv.y) * 16.0) * exp(-abs(uv.x) * 2.8);
+    intensity = core + halo + crossSpike * 0.22 * vSparkle;
     intensity *= smoothstep(1.0, 0.72, r);
   }
 
@@ -405,10 +405,13 @@ void main() {
     vec3 col = mix(vec3(1.15, 0.68, 0.28), vec3(1.85, 1.52, 1.05), exp(-r * 5.0));
     fragColor = vec4(col * (core + halo) * edge, 1.0);
   } else {
-    // Crisp cyan-gold sci-fi reticle ring pinpointing our Solar System!
+    // Crisp cyan-gold sci-fi reticle ring pinpointing our Solar System / Milky Way!
     float pulse = 0.5 + 0.5 * sin(uTime * 3.0);
-    float ring1 = exp(-pow((r - 0.52) / 0.045, 2.0));
-    float ring2 = exp(-pow((r - (0.58 + 0.28 * fract(uTime * 0.45))) / 0.035, 2.0)) * (1.0 - fract(uTime * 0.45));
+    float d1 = (r - 0.52) / 0.045;
+    float ring1 = exp(-(d1 * d1));
+    float f = fract(uTime * 0.45);
+    float d2 = (r - (0.58 + 0.28 * f)) / 0.035;
+    float ring2 = exp(-(d2 * d2)) * (1.0 - f);
     float dotC = exp(-r * r * 90.0) * 1.8;
     vec3 col = vec3(0.42, 0.82, 1.45) * (ring1 * (0.7 + 0.4 * pulse) + ring2 * 0.9) + vec3(1.6, 1.3, 0.7) * dotC;
     fragColor = vec4(col, 1.0);

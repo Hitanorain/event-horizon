@@ -54,9 +54,9 @@ export class GalaxyScene {
       this.uniforms[k] = cacheUniforms(gl, p);
     }
 
-    this.starsMesh = createGalaxyStarsBuffer(gl, 115000);
-    this.nebulaMesh = createGalaxyCloudsMesh(gl, 2400, 'nebula');
-    this.dustMesh = createGalaxyCloudsMesh(gl, 1700, 'dust');
+    this.starsMesh = createGalaxyStarsBuffer(gl, 155000);
+    this.nebulaMesh = createGalaxyCloudsMesh(gl, 1800, 'nebula');
+    this.dustMesh = createGalaxyCloudsMesh(gl, 2100, 'dust');
 
     // Simple billboard quad VAO for Sgr A* core radiance & Solar System locator reticle
     this.beaconVao = gl.createVertexArray();

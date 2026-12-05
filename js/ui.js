@@ -74,8 +74,33 @@ const GALAXY_CONTROLS = {
   dynamics: [
     { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
     { type: 'slider', key: 'timeScale',       label: '银河自转流速 (Time Scale)',  min: 0.0,  max: 4.0,  step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
-    { type: 'slider', key: 'starDensity',     label: '恒星粒子密度 (Stars)',       min: 0.20, max: 1.0,  step: 0.02, fmt: (v) => `${Math.round(v * 115)}k` },
+    { type: 'slider', key: 'starDensity',     label: '恒星粒子密度 (Stars)',       min: 0.20, max: 1.0,  step: 0.02, fmt: (v) => `${Math.round(v * 155)}k` },
     { type: 'slider', key: 'starSize',        label: '恒星发光尺度 (Star Size)',   min: 0.50, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.50, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
+const UNIVERSE_TABS = [
+  { id: 'web',    label: '大尺度结构' },
+  { id: 'optics', label: '视界与光学' },
+];
+
+const UNIVERSE_CONTROLS = {
+  web: [
+    { type: 'toggle', key: 'showLabels',      label: '显示星系团与大尺度地标' },
+    { type: 'toggle', key: 'showVoids',       label: '显示宇宙巨洞标注 (Boötes)' },
+    { type: 'button', action: 'uniLaniakea',  label: '✦ 聚焦拉尼亚凯亚引力流域' },
+    { type: 'slider', key: 'laniakeaFlow',    label: '拉尼亚凯亚引力流线强度',     min: 0.0,  max: 1.80, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'filamentWeb',     label: '暗物质纤维网亮度 (Web)',     min: 0.0,  max: 1.80, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'cmbHorizon',      label: 'CMB 宇宙微波背景球壳',       min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'galaxyDensity',   label: '星系节点粒子密度',           min: 0.25, max: 1.0,  step: 0.02, fmt: (v) => `${Math.round(v * 140)}k` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'timeScale',       label: '引力流演进速度 (Flow)',      min: 0.0,  max: 3.0,  step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
     { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
     { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.50, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
     { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
@@ -211,8 +236,14 @@ export class UIController {
     });
 
     // Rebuild parameter drawer tabs & controls for the active scene
-    const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS : sceneId === 'solarsystem' ? SOLAR_TABS : GALAXY_TABS;
-    const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS : sceneId === 'solarsystem' ? SOLAR_CONTROLS : GALAXY_CONTROLS;
+    const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS
+      : sceneId === 'solarsystem' ? SOLAR_TABS
+      : sceneId === 'galaxy' ? GALAXY_TABS
+      : UNIVERSE_TABS;
+    const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS
+      : sceneId === 'solarsystem' ? SOLAR_CONTROLS
+      : sceneId === 'galaxy' ? GALAXY_CONTROLS
+      : UNIVERSE_CONTROLS;
     this.activeTab = tabs[0].id;
     this._rebuildDrawer(tabs, specMap);
 
@@ -233,12 +264,18 @@ export class UIController {
       this.updateSolarFocusUI(scene.getFocusedBodyInfo());
       document.getElementById('controls-hint').innerHTML =
         '<span>点击天体聚焦</span> · <span>滚轮放大看表面</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
-    } else {
+    } else if (sceneId === 'galaxy') {
       moonDock.style.display = 'none';
       this._buildGalaxyDock(scene.getLandmarks(), scene.focusedId);
       this.updateGalaxyLandmarkUI(scene.getFocusedLandmark());
       document.getElementById('controls-hint').innerHTML =
         '<span>拖拽 360° 环绕银河</span> · <span>滚轮穿梭旋臂</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+    } else {
+      moonDock.style.display = 'none';
+      this._buildUniverseDock(scene.getStops(), scene.focusedId);
+      this.updateUniverseStopUI(scene.getFocusedStop());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>滚轮跨越 930 亿光年</span> · <span>拖拽 360° 俯瞰宇宙网</span> · <span>H 纯净影院</span>';
     }
 
     this.syncFromState();
@@ -434,6 +471,58 @@ export class UIController {
     primaryBtn.textContent = lm.id === 'solar' ? '✦ 已定位至太阳系视角' : '✦ 飞抵太阳系 · 望向银心';
     primaryBtn.classList.toggle('active', lm.id === 'solar');
     document.getElementById('btn-solar-overview').textContent = '银河全景';
+  }
+
+  _buildUniverseDock(stops, focusedId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    stops.forEach((st) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${st.id === focusedId ? 'active' : ''}`;
+      btn.dataset.stop = st.id;
+      btn.textContent = st.name;
+      btn.title = `${st.name} · ${st.category}`;
+      btn.addEventListener('click', () => {
+        this.cb.onFocusUniverseStop(st.id);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  updateUniverseStopUI(st) {
+    if (this.activeSceneId !== 'universe' || !st) return;
+
+    document.getElementById('preset-subtitle').textContent =
+      `${st.name} · ${st.enName} · ${st.category}`;
+
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.stop === st.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.toggle('is-surface-active', st.id === 'laniakea' || st.id === 'localgroup');
+
+    document.getElementById('sc-title').textContent = `${st.name} · ${st.enName}`;
+    document.getElementById('sc-badge').textContent = st.scaleLabel;
+    document.getElementById('sc-desc').textContent = st.facts.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '物理尺度';
+      stats[1].querySelector('span').textContent = '质量与星系规模';
+      stats[2].querySelector('span').textContent = '结构与动力学';
+      stats[3].querySelector('span').textContent = '天文特征';
+    }
+    document.getElementById('sc-temp').textContent = st.facts.scale;
+    document.getElementById('sc-diam').textContent = st.facts.mass;
+    document.getElementById('sc-atmos').textContent = st.facts.structure;
+    document.getElementById('sc-period').textContent = st.facts.highlight;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = st.id === 'localgroup' ? '✦ 已在本星系群 (M31)' : '✦ 深入本星系群 (M31)';
+    primaryBtn.classList.toggle('active', st.id === 'localgroup');
+    document.getElementById('btn-solar-overview').textContent = '宇宙网全景';
   }
 
   updateSolarFocusUI(info) {

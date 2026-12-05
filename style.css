@@ -320,6 +320,32 @@ body.cinema-mode .restore-hud-btn:hover {
   box-shadow: 0 0 8px #ffd166;
 }
 
+.galaxy-label.is-gold-node {
+  border-color: rgba(246, 179, 82, 0.55);
+  color: #ffe7bd;
+}
+
+.galaxy-label.is-gold-node .solar-label-dot {
+  background: #f6b352;
+  box-shadow: 0 0 8px #f6b352;
+}
+
+.galaxy-label.is-cyan-node {
+  border-color: rgba(95, 196, 255, 0.52);
+  color: #d6f0ff;
+}
+
+.galaxy-label.is-void-node {
+  border-style: dashed;
+  border-color: rgba(167, 139, 250, 0.45);
+  background: rgba(8, 8, 18, 0.58);
+  color: rgba(206, 192, 255, 0.85);
+}
+
+.galaxy-label.is-void-node .solar-label-dot {
+  background: #8b76d6;
+}
+
 /* Solar System Planetary Surface Inspection Card (Bottom-Left) */
 .surface-card {
   position: fixed;

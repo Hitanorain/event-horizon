@@ -5,19 +5,19 @@ export const GALAXY_DEFAULT_STATE = {
   paused: false,
   armTwist: 1.0,           // Spiral winding pitch multiplier (0.5 - 1.8)
   barStrength: 1.0,        // Central Galactic Bar prominence (0.0 - 1.5)
-  dustOpacity: 0.85,       // Dark interstellar dust lanes visibility
-  nebulaBrightness: 1.05,  // Glowing H-II & diffuse spiral arm gas
-  starDensity: 1.0,        // Fraction of 115,000 stars rendered (0.25 - 1.0)
-  starSize: 1.0,           // HDR star sprite size multiplier
+  dustOpacity: 0.90,       // Dark interstellar dust lanes visibility
+  nebulaBrightness: 0.42,  // Subtle unresolved starlight sheen & H-II knots (non-foggy!)
+  starDensity: 1.0,        // Fraction of 155,000 stars rendered (0.25 - 1.0)
+  starSize: 0.92,          // Crisp pinpoint HDR star size multiplier
   showHalo: true,          // Globular clusters + Large & Small Magellanic Clouds
   showLandmarks: true,     // Interactive 3D galactic landmark markers
   autoOrbit: true,
   autoOrbitSpeed: 0.055,
-  exposure: 1.05,
-  bloomIntensity: 0.72,
-  anamorphicFlare: 0.48,
-  chromaticAberration: 0.14,
-  filmGrain: 0.08,
+  exposure: 1.08,
+  bloomIntensity: 0.56,
+  anamorphicFlare: 0.36,
+  chromaticAberration: 0.12,
+  filmGrain: 0.07,
   quality: 'high',
 };
 
