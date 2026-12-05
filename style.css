@@ -309,6 +309,17 @@ body.cinema-mode .restore-hud-btn:hover {
   background: var(--accent);
 }
 
+.galaxy-label.is-solar-home {
+  border-color: rgba(95, 196, 255, 0.55);
+  background: rgba(12, 24, 44, 0.72);
+  color: #e4f4ff;
+}
+
+.galaxy-label.is-solar-home .solar-label-dot {
+  background: #ffd166;
+  box-shadow: 0 0 8px #ffd166;
+}
+
 /* Solar System Planetary Surface Inspection Card (Bottom-Left) */
 .surface-card {
   position: fixed;

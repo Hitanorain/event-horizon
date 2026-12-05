@@ -316,6 +316,17 @@ body.cinema-mode .restore-hud-btn:hover {
   background: var(--accent);
 }
 
+.galaxy-label.is-solar-home {
+  border-color: rgba(95, 196, 255, 0.55);
+  background: rgba(12, 24, 44, 0.72);
+  color: #e4f4ff;
+}
+
+.galaxy-label.is-solar-home .solar-label-dot {
+  background: #ffd166;
+  box-shadow: 0 0 8px #ffd166;
+}
+
 /* Solar System Planetary Surface Inspection Card (Bottom-Left) */
 .surface-card {
   position: fixed;
@@ -1101,8 +1112,9 @@ body.cinema-mode .moon-dock {
   <!-- Fullscreen Shared WebGL2 Canvas -->
   <canvas id="gl-canvas"></canvas>
 
-  <!-- Interactive 3D Labels Overlay (Solar System Scene) -->
+  <!-- Interactive 3D Labels Overlays (Solar System & Milky Way Scenes) -->
   <div id="solar-labels-layer" class="solar-labels-layer hud-element" style="display: none;"></div>
+  <div id="galaxy-labels-layer" class="solar-labels-layer hud-element" style="display: none;"></div>
 
   <!-- WebGL2 Error Fallback -->
   <div id="error-overlay" class="error-overlay" style="display: none;"></div>
@@ -1211,6 +1223,7 @@ __modules["js/main.js"] = function(exports, __require) {
 const { HDRPostProcessor } = __require("js/postprocess.js");
 const { BlackHoleScene } = __require("js/scenes/blackhole/BlackHoleScene.js");
 const { SolarSystemScene } = __require("js/scenes/solarsystem/SolarSystemScene.js");
+const { GalaxyScene } = __require("js/scenes/galaxy/GalaxyScene.js");
 const { CosmicAudio } = __require("js/audio.js");
 const { UIController } = __require("js/ui.js");
 
@@ -1246,6 +1259,11 @@ function boot() {
           ui.updateSolarFocusUI(scenes.solarsystem.getFocusedBodyInfo());
         }
       }),
+      galaxy: new GalaxyScene(gl, canvas, post, (lm) => {
+        if (ui && activeSceneId === 'galaxy') {
+          ui.updateGalaxyLandmarkUI(lm);
+        }
+      }),
     };
   } catch (err) {
     console.error(err);
@@ -1279,11 +1297,15 @@ function boot() {
     onFocusSolarBody(bodyId, forceSurface = undefined) {
       if (activeSceneId !== 'solarsystem') return;
       const s = scenes.solarsystem;
-      // Clicking an already-focused planet toggles right into its low-orbit surface simulation!
       const skim = forceSurface !== undefined
         ? forceSurface
         : (s.focusedId === bodyId && bodyId !== 'sun' && !s.isSurfaceView);
       s.focusBody(bodyId, skim);
+    },
+
+    onFocusGalaxyLandmark(landmarkId) {
+      if (activeSceneId !== 'galaxy') return;
+      scenes.galaxy.focusLandmark(landmarkId);
     },
 
     onParamChange() {
@@ -1300,10 +1322,14 @@ function boot() {
       if (action === 'alignEinstein' && activeSceneId === 'blackhole') {
         scenes.blackhole.alignCameraToGalaxy();
         ui.syncFromState();
-      } else if (action === 'solarOverview' && activeSceneId === 'solarsystem') {
-        scenes.solarsystem.enterSystemOverview();
-      } else if (action === 'surfaceSkim' && activeSceneId === 'solarsystem') {
-        scenes.solarsystem.enterSurfaceInspection();
+      } else if (action === 'solarOverview') {
+        if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSystemOverview();
+        else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('overview');
+      } else if (action === 'surfaceSkim') {
+        if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSurfaceInspection();
+        else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
+      } else if (action === 'galaxySolar' && activeSceneId === 'galaxy') {
+        scenes.galaxy.focusLandmark('solar');
       }
     },
 
@@ -6809,6 +6835,1603 @@ exports.SolarSystemCamera = SolarSystemCamera;
 
 };
 
+__modules["js/scenes/galaxy/GalaxyScene.js"] = function(exports, __require) {
+// 3D Milky Way Barred Spiral Galaxy Scene (115,000+ HDR Stars + Volumetric H-II Nebulae + Dark Dust Lanes)
+
+const { FULLSCREEN_VERT } = __require("js/shaders/common.js");
+const { createProgram, cacheUniforms } = __require("js/postprocess.js");
+const { projectPoint } = __require("js/math.js");
+const { GALAXY_DEFAULT_STATE, GALAXY_LANDMARKS, LANDMARK_BY_ID } = __require("js/scenes/galaxy/data.js");
+const { createGalaxyStarsBuffer, createGalaxyCloudsMesh } = __require("js/scenes/galaxy/geometry.js");
+const { GALAXY_BG_FRAG, CLOUD_VERT, CLOUD_FRAG, STAR_VERT, STAR_FRAG, BEACON_VERT, BEACON_FRAG } = __require("js/scenes/galaxy/shaders.js");
+const { GalaxyCamera } = __require("js/scenes/galaxy/GalaxyCamera.js");
+
+const QUALITY_SCALE = {
+  performance: { scale: 0.72, maxDpr: 1.0, starMult: 0.65 },
+  high:        { scale: 0.95, maxDpr: 1.5, starMult: 1.00 },
+  ultra:       { scale: 1.00, maxDpr: 2.0, starMult: 1.00 },
+};
+
+class GalaxyScene {
+  constructor(gl, canvas, postProcessor, onLandmarkChange) {
+    this.id = 'galaxy';
+    this.gl = gl;
+    this.canvas = canvas;
+    this.post = postProcessor;
+    this.onLandmarkChange = onLandmarkChange;
+
+    this.state = { ...GALAXY_DEFAULT_STATE };
+    this.simTime = 0;
+    this.focusedId = 'overview';
+    this.camera = new GalaxyCamera(canvas);
+
+    this._initGL();
+    this._createLabelsDOM();
+  }
+
+  _initGL() {
+    const gl = this.gl;
+
+    this.programs = {
+      bg:     createProgram(gl, FULLSCREEN_VERT, GALAXY_BG_FRAG),
+      cloud:  createProgram(gl, CLOUD_VERT, CLOUD_FRAG),
+      star:   createProgram(gl, STAR_VERT, STAR_FRAG),
+      beacon: createProgram(gl, BEACON_VERT, BEACON_FRAG),
+    };
+
+    this.uniforms = {};
+    for (const [k, p] of Object.entries(this.programs)) {
+      this.uniforms[k] = cacheUniforms(gl, p);
+    }
+
+    this.starsMesh = createGalaxyStarsBuffer(gl, 115000);
+    this.nebulaMesh = createGalaxyCloudsMesh(gl, 2400, 'nebula');
+    this.dustMesh = createGalaxyCloudsMesh(gl, 1700, 'dust');
+
+    // Simple billboard quad VAO for Sgr A* core radiance & Solar System locator reticle
+    this.beaconVao = gl.createVertexArray();
+    gl.bindVertexArray(this.beaconVao);
+    const bBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, bBuf);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]),
+      gl.STATIC_DRAW
+    );
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+  }
+
+  _createLabelsDOM() {
+    this.labelLayer = document.getElementById('galaxy-labels-layer');
+    this.labelEls = new Map();
+    if (!this.labelLayer) return;
+    this.labelLayer.innerHTML = '';
+
+    for (const lm of GALAXY_LANDMARKS) {
+      if (!lm.isPointLandmark) continue;
+      const btn = document.createElement('button');
+      btn.className = `solar-label galaxy-label ${lm.id === 'solar' ? 'is-solar-home' : ''}`;
+      btn.innerHTML = `<span class="solar-label-dot"></span><span class="solar-label-text">${lm.name}</span>`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.focusLandmark(lm.id);
+      });
+      this.labelLayer.appendChild(btn);
+      this.labelEls.set(lm.id, btn);
+    }
+  }
+
+  // Compute live rotated 3D position of a landmark (matches shader pattern rotation!)
+  getLandmarkWorldPos(lm) {
+    const [x, y, z] = lm.pos;
+    if (x === 0 && y === 0 && z === 0) return [0, 0, 0];
+    const isHalo = lm.id === 'magellanic';
+    const rot = this.simTime * (isHalo ? 0.012 : 0.065);
+    const c = Math.cos(rot), s = Math.sin(rot);
+    // Keep Solar System / Perseus Arm locked cleanly to spiral rotation!
+    return [x * c - z * s, y, x * s + z * c];
+  }
+
+  mount() {
+    this.camera.attach();
+    if (this.labelLayer) {
+      this.labelLayer.style.pointerEvents = 'none';
+      this.labelLayer.style.display = this.state.showLandmarks ? 'block' : 'none';
+    }
+    this.resize(window.innerWidth, window.innerHeight);
+    if (this.onLandmarkChange) this.onLandmarkChange(this.getFocusedLandmark());
+  }
+
+  unmount() {
+    this.camera.detach();
+    if (this.labelLayer) this.labelLayer.style.display = 'none';
+  }
+
+  resize(cssWidth, cssHeight) {
+    const q = QUALITY_SCALE[this.state.quality] || QUALITY_SCALE.high;
+    const dpr = Math.min(window.devicePixelRatio || 1, q.maxDpr);
+    const dispDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dispW = Math.max(2, Math.floor(cssWidth * dispDpr));
+    const dispH = Math.max(2, Math.floor(cssHeight * dispDpr));
+    const renW = Math.max(2, Math.floor(cssWidth * dpr * q.scale));
+    const renH = Math.max(2, Math.floor(cssHeight * dpr * q.scale));
+
+    this.canvas.width = dispW;
+    this.canvas.height = dispH;
+    this.post.resize(renW, renH, dispW, dispH);
+  }
+
+  focusLandmark(id) {
+    const lm = LANDMARK_BY_ID[id];
+    if (!lm) return;
+    this.focusedId = id;
+
+    // For Solar System, orient camera right behind Solar System looking inward toward the Galactic Core!
+    let targetTheta = lm.camTheta;
+    if (id === 'solar') {
+      const sp = this.getLandmarkWorldPos(lm);
+      targetTheta = Math.atan2(sp[0], sp[2]); // Camera stands just outward of Solar System looking straight toward Sgr A*!
+    } else if (lm.isPointLandmark && id !== 'core') {
+      const rot = this.simTime * (id === 'magellanic' ? 0.012 : 0.065);
+      targetTheta = lm.camTheta - rot;
+    }
+
+    this.camera.flyTo(lm.camDist, targetTheta, lm.camPhi);
+    if (this.onLandmarkChange) this.onLandmarkChange(lm);
+  }
+
+  resetCamera() {
+    this.focusLandmark('overview');
+  }
+
+  getFocusedLandmark() {
+    return LANDMARK_BY_ID[this.focusedId] || LANDMARK_BY_ID.overview;
+  }
+
+  getLandmarks() {
+    return GALAXY_LANDMARKS;
+  }
+
+  update(rawDt, wallDt) {
+    if (!this.state.paused) {
+      this.simTime += rawDt * this.state.timeScale;
+    }
+
+    const lm = this.getFocusedLandmark();
+    const targetPos = this.getLandmarkWorldPos(lm);
+    const aspect = this.canvas.width / Math.max(this.canvas.height, 1);
+
+    this.camera.update(wallDt, this.state, targetPos, aspect);
+    this._updateLabels();
+  }
+
+  _updateLabels() {
+    if (!this.labelLayer) return;
+    const show = this.state.showLandmarks;
+    this.labelLayer.style.pointerEvents = 'none';
+    this.labelLayer.style.display = show ? 'block' : 'none';
+    if (!show) return;
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    for (const lm of GALAXY_LANDMARKS) {
+      if (!lm.isPointLandmark) continue;
+      const el = this.labelEls.get(lm.id);
+      if (!el) continue;
+
+      if (lm.id === 'magellanic' && !this.state.showHalo) {
+        el.style.display = 'none';
+        continue;
+      }
+
+      const pos = this.getLandmarkWorldPos(lm);
+      const proj = projectPoint([pos[0], pos[1] + 2.2, pos[2]], this.camera.viewProj);
+      if (!proj || proj.x < 0.04 || proj.x > 0.96 || proj.y < 0.08 || proj.y > 0.90) {
+        el.style.display = 'none';
+        continue;
+      }
+
+      el.style.display = 'flex';
+      el.style.transform = `translate3d(${(proj.x * w).toFixed(1)}px, ${(proj.y * h).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      el.classList.toggle('is-focused', lm.id === this.focusedId);
+    }
+  }
+
+  render(realTime) {
+    const gl = this.gl;
+    const q = QUALITY_SCALE[this.state.quality] || QUALITY_SCALE.high;
+    this.post.beginScenePass();
+
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+
+    const basis = this.camera.basis;
+    const camEye = this.camera.worldEye;
+    const vp = this.camera.viewProj;
+
+    // -------------------------------------------------------------------------
+    // 1. Extragalactic Deep-Space Background
+    // -------------------------------------------------------------------------
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.programs.bg);
+    gl.uniform2f(this.uniforms.bg.uResolution, this.post.renderWidth, this.post.renderHeight);
+    gl.uniformMatrix3fv(this.uniforms.bg.uCamBasis, false, basis);
+    gl.uniform1f(this.uniforms.bg.uTanHalfFov, Math.tan((this.camera.fov * Math.PI) / 360));
+    gl.bindVertexArray(this.post.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // -------------------------------------------------------------------------
+    // 2. Volumetric Luminous Spiral-Arm Gas & H-II Emission Nebulae (Additive)
+    // -------------------------------------------------------------------------
+    if (this.state.nebulaBrightness > 0.01) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.useProgram(this.programs.cloud);
+      const cu = this.uniforms.cloud;
+      gl.uniformMatrix4fv(cu.uViewProj, false, vp);
+      gl.uniform3fv(cu.uCamPos, camEye);
+      gl.uniform3f(cu.uCamRight, basis[0], basis[1], basis[2]);
+      gl.uniform3f(cu.uCamUp, basis[3], basis[4], basis[5]);
+      gl.uniform1f(cu.uTime, this.simTime);
+      gl.uniform1f(cu.uArmTwist, this.state.armTwist);
+      gl.uniform1f(cu.uBarStrength, this.state.barStrength);
+      gl.uniform1f(cu.uShowHalo, this.state.showHalo ? 1.0 : 0.0);
+      gl.uniform1i(cu.uMode, 0);
+      gl.uniform1f(cu.uStrength, this.state.nebulaBrightness);
+
+      gl.bindVertexArray(this.nebulaMesh.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.nebulaMesh.count);
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Blazing Golden Galactic Core Radiance (Sgr A* Nuclear Bulge Glow)
+    // -------------------------------------------------------------------------
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(this.programs.beacon);
+    const bu = this.uniforms.beacon;
+    gl.uniformMatrix4fv(bu.uViewProj, false, vp);
+    gl.uniform3f(bu.uCamRight, basis[0], basis[1], basis[2]);
+    gl.uniform3f(bu.uCamUp, basis[3], basis[4], basis[5]);
+    gl.uniform3f(bu.uWorldPos, 0, 0, 0);
+    gl.uniform1f(bu.uSize, 16.5);
+    gl.uniform1i(bu.uBeaconType, 0);
+    gl.uniform1f(bu.uTime, realTime);
+    gl.bindVertexArray(this.beaconVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    // -------------------------------------------------------------------------
+    // 4. Primary Background Starfield (72% of stars — sculpted by dark dust lanes!)
+    // -------------------------------------------------------------------------
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(this.programs.star);
+    const su = this.uniforms.star;
+    gl.uniformMatrix4fv(su.uViewProj, false, vp);
+    gl.uniform3fv(su.uCamPos, camEye);
+    gl.uniform1f(su.uTime, this.simTime);
+    gl.uniform1f(su.uArmTwist, this.state.armTwist);
+    gl.uniform1f(su.uBarStrength, this.state.barStrength);
+    gl.uniform1f(su.uShowHalo, this.state.showHalo ? 1.0 : 0.0);
+    gl.uniform1f(su.uStarSize, this.state.starSize);
+    gl.uniform1f(su.uNebulaBrightness, this.state.nebulaBrightness);
+    gl.uniform1f(su.uViewportHeight, this.post.renderHeight);
+
+    const drawCount = Math.floor(
+      this.starsMesh.count * Math.max(0.15, Math.min(1.0, this.state.starDensity * q.starMult))
+    );
+    const bgStars = Math.floor(drawCount * 0.72);
+    gl.bindVertexArray(this.starsMesh.vao);
+    gl.drawArrays(gl.POINTS, 0, bgStars);
+
+    // -------------------------------------------------------------------------
+    // 5. Dark Absorbing Interstellar Dust Lanes (Sculpts Hubble-style Dark Rifts!)
+    // -------------------------------------------------------------------------
+    if (this.state.dustOpacity > 0.01) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.programs.cloud);
+      const cu = this.uniforms.cloud;
+      gl.uniformMatrix4fv(cu.uViewProj, false, vp);
+      gl.uniform3fv(cu.uCamPos, camEye);
+      gl.uniform3f(cu.uCamRight, basis[0], basis[1], basis[2]);
+      gl.uniform3f(cu.uCamUp, basis[3], basis[4], basis[5]);
+      gl.uniform1f(cu.uTime, this.simTime);
+      gl.uniform1f(cu.uArmTwist, this.state.armTwist);
+      gl.uniform1f(cu.uBarStrength, this.state.barStrength);
+      gl.uniform1f(cu.uShowHalo, 0.0);
+      gl.uniform1i(cu.uMode, 1);
+      gl.uniform1f(cu.uStrength, this.state.dustOpacity);
+
+      gl.bindVertexArray(this.dustMesh.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.dustMesh.count);
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Foreground Starlight & Halo Clusters (28% of stars gleaming over dust lanes)
+    // -------------------------------------------------------------------------
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(this.programs.star);
+    gl.bindVertexArray(this.starsMesh.vao);
+    gl.drawArrays(gl.POINTS, bgStars, drawCount - bgStars);
+
+    // -------------------------------------------------------------------------
+    // 6. Solar System Pulsing Locator Reticle ("You Are Here" on Orion Spur)
+    // -------------------------------------------------------------------------
+    if (this.state.showLandmarks) {
+      const solarPos = this.getLandmarkWorldPos(LANDMARK_BY_ID.solar);
+      const distSolar = Math.hypot(
+        solarPos[0] - camEye[0],
+        solarPos[1] - camEye[1],
+        solarPos[2] - camEye[2]
+      );
+      gl.useProgram(this.programs.beacon);
+      gl.uniformMatrix4fv(bu.uViewProj, false, vp);
+      gl.uniform3f(bu.uCamRight, basis[0], basis[1], basis[2]);
+      gl.uniform3f(bu.uCamUp, basis[3], basis[4], basis[5]);
+      gl.uniform3f(bu.uWorldPos, solarPos[0], solarPos[1], solarPos[2]);
+      gl.uniform1f(bu.uSize, Math.max(1.2, Math.min(4.8, distSolar * 0.042)));
+      gl.uniform1i(bu.uBeaconType, 1);
+      gl.uniform1f(bu.uTime, realTime);
+      gl.bindVertexArray(this.beaconVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+
+    // -------------------------------------------------------------------------
+    // 7. Shared Cinematic HDR Bloom + Anamorphic Flare + ACES Filmic Composite
+    // -------------------------------------------------------------------------
+    this.post.finishAndComposite(
+      {
+        exposure: this.state.exposure,
+        bloomIntensity: this.state.bloomIntensity,
+        anamorphicFlare: this.state.anamorphicFlare,
+        chromaticAberration: this.state.chromaticAberration,
+        filmGrain: this.state.filmGrain,
+        bloomThreshold: 0.78,
+      },
+      realTime
+    );
+  }
+
+  getTelemetry(fps) {
+    const eye = this.camera.worldEye;
+    const distKly = Math.hypot(eye[0], eye[1], eye[2]);
+    const q = QUALITY_SCALE[this.state.quality] || QUALITY_SCALE.high;
+    const starsK = Math.round((this.starsMesh.count * this.state.starDensity * q.starMult) / 1000);
+    const lm = this.getFocusedLandmark();
+
+    return [
+      { label: '当前区域', value: lm.name },
+      { label: '距银心距离', value: `${(distKly * 0.1).toFixed(2)} 万光年`, accent: true },
+      { label: '星系直径', value: '10.5 万光年' },
+      { label: '渲染恒星数', value: `${starsK}k 颗` },
+      { label: 'FPS', value: `${Math.round(fps)}` },
+    ];
+  }
+
+  getAudioParams() {
+    const dist = Math.hypot(this.camera.worldEye[0], this.camera.worldEye[1], this.camera.worldEye[2]);
+    const proximity = Math.max(0, Math.min(1, 1.0 - dist / 140.0));
+    return {
+      mass: 1.25 - proximity * 0.25,
+      spin: 0.55,
+      diskDensity: 0.65 + proximity * 0.4,
+      jetIntensity: 0.15,
+      camDist: 10.0 + (1.0 - proximity) * 20.0,
+    };
+  }
+}
+
+exports.GalaxyScene = GalaxyScene;
+
+};
+
+__modules["js/scenes/galaxy/data.js"] = function(exports, __require) {
+// Milky Way Barred Spiral Galaxy (SBbc) Catalog, Landmarks & Camera Presets
+
+const GALAXY_DEFAULT_STATE = {
+  timeScale: 1.0,
+  paused: false,
+  armTwist: 1.0,           // Spiral winding pitch multiplier (0.5 - 1.8)
+  barStrength: 1.0,        // Central Galactic Bar prominence (0.0 - 1.5)
+  dustOpacity: 0.85,       // Dark interstellar dust lanes visibility
+  nebulaBrightness: 1.05,  // Glowing H-II & diffuse spiral arm gas
+  starDensity: 1.0,        // Fraction of 115,000 stars rendered (0.25 - 1.0)
+  starSize: 1.0,           // HDR star sprite size multiplier
+  showHalo: true,          // Globular clusters + Large & Small Magellanic Clouds
+  showLandmarks: true,     // Interactive 3D galactic landmark markers
+  autoOrbit: true,
+  autoOrbitSpeed: 0.055,
+  exposure: 1.05,
+  bloomIntensity: 0.72,
+  anamorphicFlare: 0.48,
+  chromaticAberration: 0.14,
+  filmGrain: 0.08,
+  quality: 'high',
+};
+
+// Coordinate scale: 1 world unit = 1,000 light-years (1 kly)
+// Milky Way radius ~ 52 kly (diameter ~ 105,000 ly); Solar System at ~ 26 kly on inner Orion Spur
+const GALAXY_LANDMARKS = [
+  {
+    id: 'overview',
+    name: '银河全景',
+    enName: 'Milky Way Overview',
+    category: 'SBbc 棒旋星系',
+    pos: [0, 0, 0],
+    camDist: 108,
+    camTheta: 0.62,
+    camPhi: 0.92,
+    isPointLandmark: false,
+    facts: {
+      distCore: '全景 · 直径 ~10.5 万光年',
+      mass: '~1.15 万亿太阳质量 (含暗物质晕)',
+      stars: '1,000 ~ 4,000 亿颗恒星',
+      age: '~136 亿年',
+      desc: '银河系是一座拥有中央恒星棒、四条主旋臂与猎户支臂的棒旋星系，暗物质晕主导外盘呈平坦自转曲线。',
+    },
+  },
+  {
+    id: 'edgeon',
+    name: '侧视银盘',
+    enName: 'Edge-On Dust Rift',
+    category: '银盘与暗尘埃带',
+    pos: [0, 0, 0],
+    camDist: 92,
+    camTheta: 1.18,
+    camPhi: 1.51, // Almost equatorial edge-on!
+    isPointLandmark: false,
+    facts: {
+      distCore: '银盘厚度 ~1,000 光年 (核球 ~1.2 万光年)',
+      mass: '分子云与星际尘埃占星际介质主干',
+      stars: '银晕球状星团环绕银盘上下方',
+      age: '银心核球以古老红巨星为主',
+      desc: '侧视银河可见扁平的银盘、微隆的花生状银心核球，以及横贯银道面吸收星光的暗色分子尘埃裂带。',
+    },
+  },
+  {
+    id: 'core',
+    name: '银心 Sgr A*',
+    enName: 'Galactic Core',
+    category: '中央银棒与核球',
+    pos: [0, 0, 0],
+    camDist: 28,
+    camTheta: 0.35,
+    camPhi: 1.12,
+    isPointLandmark: true,
+    facts: {
+      distCore: '0 光年 (银河系引力中心)',
+      mass: '中心黑洞 Sgr A* ~430 万太阳质量',
+      stars: '恒星数密度高达太阳附近的数百万倍',
+      age: '古老恒星族群 + 中央分子带恒星暴',
+      desc: '长约 2.7 万光年的中央恒星棒与炽亮核球，深处潜伏着超大质量黑洞人马座 A*，周围环绕着极高密度的古老恒星群。',
+    },
+  },
+  {
+    id: 'solar',
+    name: '太阳系位置',
+    enName: 'Solar System · Orion Spur',
+    category: '猎户座本地支臂',
+    // Solar System at r = 26 kly along Orion Spur
+    pos: [18.5, 0.25, 18.3],
+    camDist: 14.5,
+    camTheta: 0.78, // Looking right across Solar System inward toward the blazing Galactic Core!
+    camPhi: 1.44,
+    isPointLandmark: true,
+    facts: {
+      distCore: '约 2.6 万光年 (8.0 kpc)',
+      mass: '公转速度 ~230 km/s',
+      stars: '位于英仙臂与船底-人马臂之间的猎户支臂内缘',
+      age: '银河年 (绕银心一周) ≈ 2.25 亿年',
+      desc: '我们的太阳系正位于猎户支臂内缘，距银心约 2.6 万光年。由此望向银心方向，便是地球夏夜横跨天际的璀璨银河。',
+    },
+  },
+  {
+    id: 'perseus',
+    name: '英仙主旋臂',
+    enName: 'Perseus Arm',
+    category: '高能恒星诞生区',
+    pos: [-26.0, 0.0, 17.5],
+    camDist: 24,
+    camTheta: -0.95,
+    camPhi: 1.18,
+    isPointLandmark: true,
+    facts: {
+      distCore: '约 3.1 万光年 (银河系两条主旋臂之一)',
+      mass: '富含巨分子云与电离氢 H-II 区',
+      stars: '密集分布炽热蓝白色 O/B 型超巨星',
+      age: '密度波压缩气体持续触发新生恒星暴',
+      desc: '英仙臂是银河系最宏伟的主旋臂之一，螺旋密度波前缘压缩星际气体，孕育出成串蓝白超巨星与粉红发射星云。',
+    },
+  },
+  {
+    id: 'magellanic',
+    name: '麦哲伦星云',
+    enName: 'Magellanic Clouds',
+    category: '银晕伴星系 (LMC / SMC)',
+    pos: [-42.0, -30.0, -28.0],
+    camDist: 44,
+    camTheta: -2.25,
+    camPhi: 1.24,
+    isPointLandmark: true,
+    facts: {
+      distCore: '约 16 ~ 20 万光年 (南天银晕)',
+      mass: '大麦哲伦云 ~1,380 亿太阳质量',
+      stars: '不规则矮伴星系，含蜘蛛星云等剧烈恒星形成区',
+      age: '受银河系潮汐引力牵引形成麦哲伦星流',
+      desc: '大、小麦哲伦云是环绕银河系运行的著名矮伴星系，远眺可见它们悬停在南银晕深空，背景则是横陈的银河系全盘。',
+    },
+  },
+];
+
+const LANDMARK_BY_ID = Object.fromEntries(GALAXY_LANDMARKS.map((l) => [l.id, l]));
+
+exports.GALAXY_DEFAULT_STATE = GALAXY_DEFAULT_STATE;
+exports.GALAXY_LANDMARKS = GALAXY_LANDMARKS;
+exports.LANDMARK_BY_ID = LANDMARK_BY_ID;
+
+};
+
+__modules["js/scenes/galaxy/geometry.js"] = function(exports, __require) {
+// Astrophysical 3D Milky Way Galaxy Generator:
+// - 115,000 HDR Stars (Central Bar, Bulge, 4 Major Spiral Arms + Orion Spur, Disk, Globular Clusters, LMC & SMC)
+// - 2,400 Volumetric Gas & H-II Emission Nebula Puffs
+// - 1,700 Dark Interstellar Absorbing Dust Lane Filaments
+
+function createRng(seedInit = 20261204) {
+  let s = seedInit >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function gauss(rand) {
+  const u1 = Math.max(1e-7, rand());
+  const u2 = rand();
+  return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(Math.PI * 2 * u2);
+}
+
+// Logarithmic spiral arm angle at radius r (in kly) for a given base arm phase
+// Milky Way pitch angle ~ 12.5 deg -> k ~ 2.45
+function spiralAngle(r, basePhase) {
+  return basePhase + Math.log(1.0 + r * 0.24) * 2.55;
+}
+
+// Build 115,000+ star buffer attributes for real-time GPU differential rotation & bar/twist morphing:
+// aPolar: (radius, baseAngle, yHeight, angularSpeed)
+// aStyle: (size, brightness, colorTemp01, kind: 0=disk/arm, 1=bar/bulge, 2=H-II knot, 3=halo/globular/magellanic)
+// aExtra: (armPhaseOffset, localOffsetX, localOffsetZ, seed)
+function createGalaxyStarsBuffer(gl, totalStars = 115000) {
+  const rand = createRng(13703599);
+
+  const polar = new Float32Array(totalStars * 4);
+  const style = new Float32Array(totalStars * 4);
+  const extra = new Float32Array(totalStars * 4);
+
+  // 4 major Milky Way arms (Scutum-Centaurus, Perseus, Sagittarius-Carina, Norma-Outer)
+  // Two primary arms slightly stronger (barred grand-design structure)
+  const armBaseAngles = [0.0, Math.PI, Math.PI * 0.52, Math.PI * 1.52];
+  const armWeights = [1.0, 1.0, 0.72, 0.72];
+
+  // Bar orientation angle (~27 deg relative to Sun-Center line)
+  const barAngle = 0.42;
+
+  // Globular cluster centers in spherical halo (28 ancient dense golden clusters!)
+  const clusters = [];
+  for (let c = 0; c < 28; c++) {
+    const cr = 12.0 + Math.pow(rand(), 0.75) * 40.0;
+    const th = rand() * Math.PI * 2;
+    const ph = Math.acos(2.0 * rand() - 1.0);
+    clusters.push({
+      x: cr * Math.sin(ph) * Math.cos(th),
+      y: cr * Math.cos(ph) * 0.75,
+      z: cr * Math.sin(ph) * Math.sin(th),
+      rad: 0.65 + rand() * 0.75,
+    });
+  }
+
+  // LMC & SMC dwarf satellite galaxies in outer southern halo
+  const lmc = { x: -41.0, y: -29.0, z: -27.0, rx: 6.2, ry: 2.2, rz: 4.8 };
+  const smc = { x: -29.5, y: -36.0, z: -36.5, rx: 3.4, ry: 2.1, rz: 2.8 };
+
+  // Flat dark-matter rotation curve angular velocity: v(r) ~ vMax * (1 - exp(-r/3.5)), omega = v/r
+  const omegaAt = (r) => {
+    const v = 1.65 * (1.0 - Math.exp(-r / 3.8));
+    return v / Math.max(r, 1.2);
+  };
+
+  for (let i = 0; i < totalStars; i++) {
+    const p = rand();
+    let r = 0, angle = 0, y = 0, omega = 0;
+    let size = 1.0, lum = 1.0, temp = 0.5, kind = 0.0;
+    let armBase = 0.0, offX = 0.0, offZ = 0.0;
+    const seed = rand();
+
+    if (p < 0.16) {
+      // 1. Central Peanut/X-Shaped Galactic Bulge & Nuclear Star Cluster
+      const u = Math.pow(rand(), 1.65);
+      r = u * 11.5;
+      angle = rand() * Math.PI * 2;
+      const bulgeScaleY = 3.2 * Math.exp(-r / 6.5) + 0.65;
+      y = gauss(rand) * bulgeScaleY * (0.45 + 0.55 * (1.0 - u));
+      omega = omegaAt(r);
+      temp = 0.14 + rand() * 0.34; // Warm golden-orange K/G giants
+      lum = (0.45 + Math.pow(rand(), 3.2) * 2.2) * (1.45 - 0.6 * u);
+      size = 0.75 + Math.pow(rand(), 3.0) * 1.9;
+      kind = 1.0;
+    } else if (p < 0.28) {
+      // 2. Central Galactic Bar (~26 kly long, ~7 kly wide, oriented at barAngle)
+      const along = gauss(rand) * 6.8;
+      const across = gauss(rand) * (2.1 * Math.exp(-Math.abs(along) / 14.0) + 0.65);
+      const ca = Math.cos(barAngle), sa = Math.sin(barAngle);
+      const bx = along * ca - across * sa;
+      const bz = along * sa + across * ca;
+      r = Math.hypot(bx, bz);
+      angle = Math.atan2(bz, bx);
+      y = gauss(rand) * (1.55 * Math.exp(-r / 11.0) + 0.35);
+      omega = omegaAt(Math.max(r, 4.0)) * 0.75; // Rigid-ish bar pattern rotation
+      temp = 0.18 + rand() * 0.36;
+      lum = 0.38 + Math.pow(rand(), 3.4) * 2.0;
+      size = 0.72 + Math.pow(rand(), 3.2) * 1.8;
+      kind = 1.0;
+      offX = along;
+      offZ = across;
+    } else if (p < 0.76) {
+      // 3. Four Major Logarithmic Spiral Arms + Orion-Cygnus Local Spur!
+      const isOrion = rand() < 0.085;
+      if (isOrion) {
+        // Local Orion Spur bridging around r = 22..31 kly right through Solar System (18.5, 0.25, 18.3)
+        r = 21.0 + rand() * 11.0;
+        const t = (r - 21.0) / 11.0;
+        // Pass cleanly through angle ~ 0.78 rad at r = 26 kly
+        const spAngle = 0.56 + t * 0.52 + gauss(rand) * 0.11;
+        angle = spAngle;
+        armBase = spAngle - Math.log(1.0 + r * 0.24) * 2.55;
+      } else {
+        // Weighted pick among 4 main arms
+        let pick = rand() * (armWeights[0] + armWeights[1] + armWeights[2] + armWeights[3]);
+        let armIdx = 0;
+        for (let a = 0; a < 4; a++) {
+          pick -= armWeights[a];
+          if (pick <= 0) { armIdx = a; break; }
+        }
+        r = 6.5 + Math.pow(rand(), 0.88) * 45.5;
+        const spread = (0.14 + 0.18 * (r / 52.0)) * (armIdx < 2 ? 0.92 : 1.15);
+        const scatter = gauss(rand) * spread;
+        armBase = armBaseAngles[armIdx] + scatter;
+        angle = spiralAngle(r, armBase);
+      }
+
+      // Thin star-forming disk thickness flares gently at outer rim
+      const diskH = 0.42 + 0.015 * r;
+      y = gauss(rand) * diskH;
+      omega = omegaAt(r);
+
+      // Young hot O/B blue supergiants & rare exquisite pink H-II star-forming knots in spiral arms
+      const starType = rand();
+      if (starType < 0.011) {
+        // Exquisite rosy-magenta H-II ionized hydrogen star-forming knot (Orion/Carina-like)
+        kind = 2.0;
+        temp = 0.95;
+        lum = 0.95 + rand() * 1.65;
+        size = 1.9 + rand() * 2.3;
+      } else if (starType < 0.48) {
+        // Crisp luminous blue-white O/B/A spiral arm star dust
+        temp = 0.66 + rand() * 0.34;
+        lum = 0.48 + Math.pow(rand(), 2.8) * 3.4;
+        size = 0.72 + Math.pow(rand(), 2.8) * 2.1;
+      } else {
+        // Warm ivory/gold F/G/K disk stars
+        temp = 0.24 + rand() * 0.48;
+        lum = 0.28 + Math.pow(rand(), 3.2) * 1.9;
+        size = 0.60 + Math.pow(rand(), 3.0) * 1.5;
+      }
+    } else if (p < 0.91) {
+      // 4. Diffuse Exponential Thick Disk (fills inter-arm regions organically)
+      r = Math.pow(rand(), 0.72) * 53.0;
+      angle = rand() * Math.PI * 2;
+      y = gauss(rand) * (1.25 + 0.025 * r);
+      omega = omegaAt(r);
+      temp = 0.20 + rand() * 0.50;
+      lum = 0.16 + Math.pow(rand(), 3.8) * 1.4;
+      size = 0.58 + Math.pow(rand(), 3.4) * 1.4;
+      kind = 0.0;
+      armBase = angle - Math.log(1.0 + r * 0.24) * 2.55;
+    } else if (p < 0.96) {
+      // 5. Spherical Galactic Halo + 28 Ancient Globular Clusters
+      kind = 3.0;
+      if (rand() < 0.68) {
+        // Dense globular cluster star
+        const cl = clusters[Math.floor(rand() * clusters.length)];
+        const cr = Math.pow(rand(), 1.8) * cl.rad;
+        const th = rand() * Math.PI * 2;
+        const ph = Math.acos(2.0 * rand() - 1.0);
+        offX = cl.x + cr * Math.sin(ph) * Math.cos(th);
+        y = cl.y + cr * Math.cos(ph);
+        offZ = cl.z + cr * Math.sin(ph) * Math.sin(th);
+        temp = 0.18 + rand() * 0.30; // Ancient golden-amber cluster stars
+        lum = 0.55 + Math.pow(rand(), 2.2) * 2.4;
+        size = 0.68 + rand() * 1.1;
+      } else {
+        // Sparse halo field star
+        const hr = 10.0 + Math.pow(rand(), 0.7) * 58.0;
+        const th = rand() * Math.PI * 2;
+        const ph = Math.acos(2.0 * rand() - 1.0);
+        offX = hr * Math.sin(ph) * Math.cos(th);
+        y = hr * Math.cos(ph) * 0.78;
+        offZ = hr * Math.sin(ph) * Math.sin(th);
+        temp = 0.25 + rand() * 0.45;
+        lum = 0.20 + Math.pow(rand(), 3.0) * 1.2;
+        size = 0.65 + rand() * 1.0;
+      }
+      r = Math.hypot(offX, offZ);
+      angle = Math.atan2(offZ, offX);
+      omega = 0.008;
+    } else {
+      // 6. Large & Small Magellanic Clouds (Dwarf Satellite Galaxies in Southern Halo!)
+      kind = 3.0;
+      const isLmc = rand() < 0.72;
+      const sat = isLmc ? lmc : smc;
+      const lx = gauss(rand) * sat.rx * 0.55;
+      const ly = gauss(rand) * sat.ry * 0.55;
+      const lz = gauss(rand) * sat.rz * 0.55;
+      // Add subtle irregular bar/clumping to LMC
+      const tilt = isLmc ? 0.55 : -0.35;
+      offX = sat.x + lx * Math.cos(tilt) - lz * Math.sin(tilt);
+      y = sat.y + ly;
+      offZ = sat.z + lx * Math.sin(tilt) + lz * Math.cos(tilt);
+      r = Math.hypot(offX, offZ);
+      angle = Math.atan2(offZ, offX);
+      omega = 0.004;
+      // Rich blue-white dwarf galaxy + Tarantula-Nebula pink H-II bursts in LMC!
+      if (isLmc && rand() < 0.07) {
+        kind = 3.5; // Special H-II knot inside halo satellite
+        temp = 0.95;
+        lum = 1.4 + rand() * 1.8;
+        size = 1.8 + rand() * 2.2;
+      } else {
+        temp = 0.52 + rand() * 0.45;
+        lum = 0.34 + Math.pow(rand(), 2.6) * 2.0;
+        size = 0.72 + Math.pow(rand(), 2.8) * 1.6;
+      }
+    }
+
+    polar[i * 4 + 0] = r;
+    polar[i * 4 + 1] = angle;
+    polar[i * 4 + 2] = y;
+    polar[i * 4 + 3] = omega;
+
+    style[i * 4 + 0] = size;
+    style[i * 4 + 1] = lum;
+    style[i * 4 + 2] = temp;
+    style[i * 4 + 3] = kind;
+
+    extra[i * 4 + 0] = armBase;
+    extra[i * 4 + 1] = offX;
+    extra[i * 4 + 2] = offZ;
+    extra[i * 4 + 3] = seed;
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+
+  const pBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, polar, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+
+  const sBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, sBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, style, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+
+  const eBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, eBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, extra, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+
+  gl.bindVertexArray(null);
+  return { vao, count: totalStars };
+}
+
+// Build Volumetric Nebula Gas Puffs + Dark Interstellar Dust Lane Clouds (Instanced Billboards)
+// mode: 'nebula' (additive glowing gas & H-II clouds) | 'dust' (dark absorbing equatorial/arm dust lanes)
+function createGalaxyCloudsMesh(gl, count, mode) {
+  const rand = createRng(mode === 'dust' ? 8842107 : 5519321);
+  const armBaseAngles = [0.0, Math.PI, Math.PI * 0.52, Math.PI * 1.52];
+  const barAngle = 0.42;
+
+  const omegaAt = (r) => (1.65 * (1.0 - Math.exp(-r / 3.8))) / Math.max(r, 1.4);
+
+  const polar = new Float32Array(count * 4); // (r, angle, y, omega)
+  const meta = new Float32Array(count * 4);  // (size, opacity, tintType, seed)
+  const extra = new Float32Array(count * 4); // (armBase, offX, offZ, kind)
+
+  for (let i = 0; i < count; i++) {
+    let r, angle, y, size, opacity, tintType, armBase = 0, offX = 0, offZ = 0, kind = 0;
+    const seed = rand() * 100.0;
+
+    if (mode === 'dust') {
+      // Dark carbonaceous dust lanes hug the inner concave shock edge of each spiral arm + equatorial belt!
+      const armIdx = i % 4;
+      r = 5.5 + Math.pow(rand(), 0.92) * 42.5;
+      // Offset slightly inward (-0.12 rad) so dark dust lanes carve dramatic silhouettes along spiral arms!
+      armBase = armBaseAngles[armIdx] - 0.10 + gauss(rand) * 0.14;
+      angle = spiralAngle(r, armBase);
+      y = gauss(rand) * (0.36 + 0.008 * r);
+      size = 3.2 + rand() * 5.4 * (0.65 + 0.55 * (r / 48.0));
+      opacity = (0.22 + rand() * 0.34) * (1.0 - 0.35 * (r / 50.0));
+      tintType = rand();
+      kind = 0.0;
+    } else {
+      const p = rand();
+      if (p < 0.22) {
+        // Golden glowing central Galactic Bulge & Bar gas
+        const along = gauss(rand) * 6.5;
+        const across = gauss(rand) * 2.8;
+        const ca = Math.cos(barAngle), sa = Math.sin(barAngle);
+        const bx = along * ca - across * sa;
+        const bz = along * sa + across * ca;
+        r = Math.hypot(bx, bz);
+        angle = Math.atan2(bz, bx);
+        y = gauss(rand) * (1.8 * Math.exp(-r / 10.0) + 0.4);
+        size = 5.5 + rand() * 7.5;
+        opacity = (0.14 + rand() * 0.14) * Math.exp(-r / 16.0);
+        tintType = 0.0; // Warm golden core gas
+        kind = 1.0;
+        offX = along;
+        offZ = across;
+      } else if (p < 0.94) {
+        // Spiral arm luminous blue-violet reflection gas & rosy pink H-II nebulae
+        const armIdx = Math.floor(rand() * 4);
+        r = 7.0 + Math.pow(rand(), 0.90) * 43.0;
+        armBase = armBaseAngles[armIdx] + gauss(rand) * 0.18;
+        angle = spiralAngle(r, armBase);
+        y = gauss(rand) * (0.55 + 0.012 * r);
+        const isHII = rand() < 0.22;
+        size = isHII ? (2.2 + rand() * 3.6) : (4.8 + rand() * 7.2);
+        opacity = isHII ? (0.16 + rand() * 0.20) : (0.075 + rand() * 0.095);
+        tintType = isHII ? 2.0 : 1.0; // 1 = sapphire arm gas, 2 = rose-pink H-II nebula
+        kind = 0.0;
+      } else {
+        // Subtle glowing nebular glow inside LMC & SMC Magellanic Clouds!
+        const isLmc = rand() < 0.72;
+        const cx = isLmc ? -41.0 : -29.5;
+        const cy = isLmc ? -29.0 : -36.0;
+        const cz = isLmc ? -27.0 : -36.5;
+        const spread = isLmc ? 3.2 : 1.8;
+        offX = cx + gauss(rand) * spread;
+        y = cy + gauss(rand) * (spread * 0.45);
+        offZ = cz + gauss(rand) * spread;
+        r = Math.hypot(offX, offZ);
+        angle = Math.atan2(offZ, offX);
+        size = 3.2 + rand() * 4.5;
+        opacity = 0.09 + rand() * 0.09;
+        tintType = rand() < 0.25 ? 2.0 : 1.0;
+        kind = 3.0;
+      }
+    }
+
+    polar[i * 4 + 0] = r;
+    polar[i * 4 + 1] = angle;
+    polar[i * 4 + 2] = y;
+    polar[i * 4 + 3] = kind > 2.5 ? 0.004 : omegaAt(r);
+
+    meta[i * 4 + 0] = size;
+    meta[i * 4 + 1] = opacity;
+    meta[i * 4 + 2] = tintType;
+    meta[i * 4 + 3] = seed;
+
+    extra[i * 4 + 0] = armBase;
+    extra[i * 4 + 1] = offX;
+    extra[i * 4 + 2] = offZ;
+    extra[i * 4 + 3] = kind;
+  }
+
+  // Unit billboard quad vertices
+  const quadVerts = new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]);
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+
+  const qBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, qBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const pBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, polar, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(1, 1);
+
+  const mBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, mBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, meta, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(2, 1);
+
+  const eBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, eBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, extra, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(3, 1);
+
+  gl.bindVertexArray(null);
+  return { vao, count };
+}
+
+exports.createGalaxyStarsBuffer = createGalaxyStarsBuffer;
+exports.createGalaxyCloudsMesh = createGalaxyCloudsMesh;
+
+};
+
+__modules["js/scenes/galaxy/shaders.js"] = function(exports, __require) {
+// Cinematic WebGL2 GLSL 300 es Shaders for the 3D Milky Way Galaxy Simulation
+// - Extragalactic Deep-Space Skybox
+// - Volumetric Glowing Gas/H-II Nebulae & Dark Absorbing Interstellar Dust Lanes
+// - 115,000+ GPU-Animated HDR Stars (Density-Wave Pattern Rotation + Live Bar/Twist Morphing)
+// - Galactic Core Radiance & Solar System Location Reticle
+
+const GALAXY_KINEMATICS_GLSL = `
+// Compute live 3D world position for any galactic star or cloud particle
+// Supports real-time GPU morphing of spiral arm pitch (uArmTwist), central bar (uBarStrength),
+// and coherent density-wave pattern rotation (uTime) without ever over-winding!
+vec3 computeGalacticPos(vec4 polar, vec4 extra, float kind, float uTime, float uArmTwist, float uBarStrength) {
+  float r = polar.x;
+  float origAngle = polar.y;
+  float y = polar.z;
+  float omega = polar.w;
+
+  float armBase = extra.x;
+  float offX = extra.y;
+  float offZ = extra.z;
+
+  // Coherent grand-design galactic pattern rotation
+  float patternRot = uTime * 0.065;
+
+  if (kind > 2.5) {
+    // Halo globular clusters & Magellanic Clouds (slow outer halo orbit)
+    float hRot = uTime * 0.012;
+    float c = cos(hRot), s = sin(hRot);
+    return vec3(offX * c - offZ * s, y, offX * s + offZ * c);
+  }
+
+  if (kind > 0.5 && kind < 1.5) {
+    // Central Galactic Bulge & Bar
+    if (abs(offX) > 0.0001 || abs(offZ) > 0.0001) {
+      // Bar star: morph aspect ratio dynamically with uBarStrength (0 = round bulge, 1 = Milky Way bar)
+      float barAngle = 0.42 + patternRot;
+      float along = offX * mix(0.58, 1.0, uBarStrength);
+      float across = offZ * mix(1.45, 0.92, clamp(uBarStrength, 0.0, 1.3));
+      float ca = cos(barAngle), sa = sin(barAngle);
+      return vec3(along * ca - across * sa, y, along * sa + across * ca);
+    } else {
+      // Inner bulge star with faster nuclear orbit
+      float ang = origAngle + patternRot + uTime * min(omega, 0.25) * 0.45;
+      return vec3(cos(ang) * r, y, sin(ang) * r);
+    }
+  }
+
+  // Spiral Arm & Disk stars/clouds: exact logarithmic spiral morphing with uArmTwist
+  float twistedAng = armBase + log(1.0 + r * 0.24) * 2.55 * uArmTwist + patternRot;
+  return vec3(cos(twistedAng) * r, y, sin(twistedAng) * r);
+}
+`;
+
+// =============================================================================
+// 1. Deep Extragalactic Space Background (Subtle distant galaxies & faint void)
+// =============================================================================
+const GALAXY_BG_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+uniform mat3 uCamBasis;
+uniform float uTanHalfFov;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 hash32(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yzz) * p3.zyx);
+}
+
+vec3 distantField(vec3 dir, float scale, float density, float lum) {
+  vec3 a = abs(dir);
+  vec2 uv;
+  float fid;
+  if (a.x >= a.y && a.x >= a.z) { uv = dir.yz / a.x; fid = dir.x > 0.0 ? 0.0 : 1.0; }
+  else if (a.y >= a.x && a.y >= a.z) { uv = dir.xz / a.y; fid = dir.y > 0.0 ? 2.0 : 3.0; }
+  else { uv = dir.xy / a.z; fid = dir.z > 0.0 ? 4.0 : 5.0; }
+
+  vec2 grid = uv * scale;
+  vec2 cell = floor(grid);
+  vec2 f = fract(grid);
+  vec2 seed = cell + vec2(fid * 149.0, fid * 311.0);
+  vec3 r = hash32(seed);
+  if (r.z > density) return vec3(0.0);
+
+  vec2 c = 0.2 + 0.6 * r.xy;
+  float d = length(f - c);
+  float mag = pow(hash12(seed + 23.1), 3.8);
+  float rad = mix(0.025, 0.075, mag);
+  float g = exp(-(d * d) / max(rad * rad * 0.28, 1e-5));
+  vec3 tint = mix(vec3(1.0, 0.78, 0.56), vec3(0.68, 0.84, 1.0), hash12(seed + 71.7));
+  return tint * g * (0.08 + 1.1 * mag) * lum;
+}
+
+void main() {
+  vec2 ndc = (gl_FragCoord.xy / uResolution) * 2.0 - 1.0;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec3 dir = normalize(
+    uCamBasis[2] +
+    uCamBasis[0] * (ndc.x * aspect * uTanHalfFov) +
+    uCamBasis[1] * (ndc.y * uTanHalfFov)
+  );
+
+  // Ultra-deep extragalactic cosmic void with very subtle deep-field galaxies
+  vec3 col = vec3(0.0025, 0.0035, 0.007);
+  col += distantField(dir, 46.0, 0.05, 0.45);
+  col += distantField(dir, 110.0, 0.08, 0.22);
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// =============================================================================
+// 2. Volumetric Gas/H-II Nebula & Dark Interstellar Dust Billboards
+// =============================================================================
+const CLOUD_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aQuad;
+layout(location = 1) in vec4 aPolar; // (r, angle, y, omega)
+layout(location = 2) in vec4 aMeta;  // (size, opacity, tintType, seed)
+layout(location = 3) in vec4 aExtra; // (armBase, offX, offZ, kind)
+
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uTime;
+uniform float uArmTwist;
+uniform float uBarStrength;
+uniform float uShowHalo;
+
+out vec2 vUv;
+out float vOpacity;
+out float vTintType;
+out float vSeed;
+
+${GALAXY_KINEMATICS_GLSL}
+
+void main() {
+  float kind = aExtra.w;
+  if (kind > 2.5 && uShowHalo < 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  vec3 center = computeGalacticPos(aPolar, aExtra, kind, uTime, uArmTwist, uBarStrength);
+  float size = aMeta.x;
+  float seed = aMeta.w;
+
+  // Rotate billboard quad uniquely per cloud so no two nebulae look identical
+  float rot = seed * 6.28318 + uTime * 0.015;
+  float c = cos(rot), s = sin(rot);
+  vec2 rq = vec2(aQuad.x * c - aQuad.y * s, aQuad.x * s + aQuad.y * c);
+
+  vec3 worldPos = center + (uCamRight * rq.x + uCamUp * rq.y) * size;
+
+  // Gently fade clouds if camera flies directly inside them to avoid overdraw & screen popping
+  float camDist = length(center - uCamPos);
+  float nearFade = smoothstep(size * 0.65, size * 2.2, camDist);
+
+  vUv = aQuad;
+  vOpacity = aMeta.y * nearFade;
+  vTintType = aMeta.z;
+  vSeed = seed;
+
+  gl_Position = uViewProj * vec4(worldPos, 1.0);
+}
+`;
+
+const CLOUD_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+in float vOpacity;
+in float vTintType;
+in float vSeed;
+
+out vec4 fragColor;
+
+uniform int uMode; // 0 = additive luminous gas/H-II nebula, 1 = dark absorbing dust lane
+uniform float uStrength;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i);
+  float b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0));
+  float d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm2(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 3; i++) {
+    v += a * noise2(p);
+    p = rot * p * 2.08 + vec2(3.7, 1.9);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  float r2 = dot(vUv, vUv);
+  if (r2 >= 1.0 || vOpacity <= 0.001 || uStrength <= 0.001) discard;
+
+  // Wispy organic interstellar cloud density
+  float wisp = fbm2(vUv * 2.6 + vec2(vSeed * 1.37, vSeed * 0.73));
+  float radial = exp(-r2 * 3.4) * smoothstep(1.0, 0.35, sqrt(r2));
+  float shape = radial * (0.45 + 0.95 * smoothstep(0.22, 0.84, wisp));
+
+  if (uMode == 1) {
+    // Dark absorbing interstellar dust lane (carves dramatic dark silhouettes across bright gas/core!)
+    float alpha = clamp(shape * vOpacity * uStrength * 1.45, 0.0, 0.88);
+    if (alpha < 0.005) discard;
+    vec3 dustCol = mix(vec3(0.014, 0.009, 0.007), vec3(0.032, 0.018, 0.011), vTintType);
+    fragColor = vec4(dustCol, alpha);
+  } else {
+    // Additive luminous galactic gas: 0 = golden bulge, 1 = sapphire spiral arm gas, 2 = rose-pink H-II nebula
+    vec3 col;
+    if (vTintType < 0.5) {
+      col = vec3(1.15, 0.76, 0.38);
+    } else if (vTintType < 1.5) {
+      col = vec3(0.24, 0.46, 0.98);
+    } else {
+      col = vec3(1.25, 0.32, 0.58);
+    }
+    vec3 emit = col * shape * vOpacity * uStrength * 0.78;
+    fragColor = vec4(emit, 1.0);
+  }
+}
+`;
+
+// =============================================================================
+// 3. 115,000+ GPU-Animated HDR Starfield Particles
+// =============================================================================
+const STAR_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 aPolar; // (r, angle, y, omega)
+layout(location = 1) in vec4 aStyle; // (size, lum, temp01, kind)
+layout(location = 2) in vec4 aExtra; // (armBase, offX, offZ, seed)
+
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform float uTime;
+uniform float uArmTwist;
+uniform float uBarStrength;
+uniform float uShowHalo;
+uniform float uStarSize;
+uniform float uNebulaBrightness;
+uniform float uViewportHeight;
+
+out vec3 vColor;
+out float vKind;
+out float vSparkle;
+
+${GALAXY_KINEMATICS_GLSL}
+
+// Physical O/B/A/F/G/K/M stellar RGB ramp from normalized temperature [0..1]
+vec3 starColorFromTemp(float t) {
+  vec3 cM = vec3(1.05, 0.48, 0.24); // Deep amber/red giant
+  vec3 cG = vec3(1.05, 0.84, 0.56); // Warm golden sun-like
+  vec3 cA = vec3(0.96, 0.98, 1.08); // Crisp white
+  vec3 cO = vec3(0.52, 0.76, 1.38); // Blazing sapphire O/B supergiant
+
+  if (t < 0.35) return mix(cM, cG, t / 0.35);
+  if (t < 0.68) return mix(cG, cA, (t - 0.35) / 0.33);
+  return mix(cA, cO, (t - 0.68) / 0.32);
+}
+
+void main() {
+  float kind = aStyle.w;
+  if (kind > 2.5 && uShowHalo < 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    return;
+  }
+
+  vec3 worldPos = computeGalacticPos(aPolar, aExtra, kind, uTime, uArmTwist, uBarStrength);
+  vec4 clipPos = uViewProj * vec4(worldPos, 1.0);
+  gl_Position = clipPos;
+
+  float dist = max(length(worldPos - uCamPos), 1.5);
+  float baseSize = aStyle.x * uStarSize;
+  float lum = aStyle.y;
+  float temp = aStyle.z;
+  float seed = aExtra.w;
+
+  // Perspective-scaled HDR point size clamped cleanly for sharp distant star dust + lush close-up stars
+  float pxSize = (baseSize * uViewportHeight * 0.21) / dist;
+  bool isHII = (abs(kind - 2.0) < 0.2 || kind > 3.2);
+  float maxPx = isHII ? 15.0 : 10.5;
+  float minPx = isHII ? 1.8 : 1.15;
+  gl_PointSize = clamp(pxSize, minPx, maxPx);
+
+  // Subtle brightness boost for close stars and H-II star-forming knots
+  float distBoost = clamp(78.0 / (dist + 22.0), 0.45, 2.3);
+  vec3 col;
+  if (isHII) {
+    col = vec3(1.28, 0.32, 0.56) * lum * 0.46 * uNebulaBrightness;
+  } else {
+    col = starColorFromTemp(temp) * lum * 0.54 * distBoost;
+  }
+
+  // Gentle organic shimmer for bright supergiants
+  float twinkle = 0.90 + 0.14 * sin(uTime * 2.4 + seed * 40.0);
+  vColor = col * twinkle;
+  vKind = isHII ? 1.0 : 0.0;
+  vSparkle = smoothstep(1.35, 2.8, lum);
+}
+`;
+
+const STAR_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vColor;
+in float vKind;
+in float vSparkle;
+
+out vec4 fragColor;
+
+void main() {
+  vec2 uv = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(uv, uv);
+  if (r2 >= 1.0) discard;
+
+  float r = sqrt(r2);
+  float intensity;
+
+  if (vKind > 0.5) {
+    // Soft glowing pink H-II ionized emission nebula knot
+    intensity = exp(-r2 * 4.2) * smoothstep(1.0, 0.25, r);
+  } else {
+    // Pinpoint crisp star core + delicate halo + subtle 4-point diffraction spikes on bright OB supergiants
+    float core = exp(-r2 * 16.0);
+    float halo = exp(-r * 3.8) * 0.36;
+    float crossSpike = exp(-abs(uv.x) * 14.0) * exp(-abs(uv.y) * 2.6)
+                     + exp(-abs(uv.y) * 14.0) * exp(-abs(uv.x) * 2.6);
+    intensity = core + halo + crossSpike * 0.24 * vSparkle;
+    intensity *= smoothstep(1.0, 0.72, r);
+  }
+
+  fragColor = vec4(vColor * intensity, 1.0);
+}
+`;
+
+// =============================================================================
+// 4. Galactic Core Radiance & Solar System Location Reticle Beacon
+// =============================================================================
+const BEACON_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 aQuad;
+out vec2 vUv;
+
+uniform mat4 uViewProj;
+uniform vec3 uWorldPos;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uSize;
+
+void main() {
+  vUv = aQuad;
+  vec3 wp = uWorldPos + (uCamRight * aQuad.x + uCamUp * aQuad.y) * uSize;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+const BEACON_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform int uBeaconType; // 0 = Sgr A* blazing galactic core glow, 1 = Solar System pulsing locator reticle
+uniform float uTime;
+
+void main() {
+  float r = length(vUv);
+  if (r > 1.0) discard;
+
+  if (uBeaconType == 0) {
+    // Blazing golden-white Galactic Core nuclear bulge glow
+    float core = exp(-r * r * 14.0) * 1.95;
+    float halo = exp(-r * 3.8) * 0.58;
+    float edge = smoothstep(1.0, 0.3, r);
+    vec3 col = mix(vec3(1.15, 0.68, 0.28), vec3(1.85, 1.52, 1.05), exp(-r * 5.0));
+    fragColor = vec4(col * (core + halo) * edge, 1.0);
+  } else {
+    // Crisp cyan-gold sci-fi reticle ring pinpointing our Solar System!
+    float pulse = 0.5 + 0.5 * sin(uTime * 3.0);
+    float ring1 = exp(-pow((r - 0.52) / 0.045, 2.0));
+    float ring2 = exp(-pow((r - (0.58 + 0.28 * fract(uTime * 0.45))) / 0.035, 2.0)) * (1.0 - fract(uTime * 0.45));
+    float dotC = exp(-r * r * 90.0) * 1.8;
+    vec3 col = vec3(0.42, 0.82, 1.45) * (ring1 * (0.7 + 0.4 * pulse) + ring2 * 0.9) + vec3(1.6, 1.3, 0.7) * dotC;
+    fragColor = vec4(col, 1.0);
+  }
+}
+`;
+
+exports.GALAXY_BG_FRAG = GALAXY_BG_FRAG;
+exports.CLOUD_VERT = CLOUD_VERT;
+exports.CLOUD_FRAG = CLOUD_FRAG;
+exports.STAR_VERT = STAR_VERT;
+exports.STAR_FRAG = STAR_FRAG;
+exports.BEACON_VERT = BEACON_VERT;
+exports.BEACON_FRAG = BEACON_FRAG;
+
+};
+
+__modules["js/scenes/galaxy/GalaxyCamera.js"] = function(exports, __require) {
+// Smooth Damped 3D Orbital & Landmark Fly-To Camera for Milky Way Galaxy Scene
+
+const { vec3, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply } = __require("js/math.js");
+
+class GalaxyCamera {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.active = false;
+
+    this.distance = 108.0;
+    this.theta = 0.62;
+    this.phi = 0.92;
+    this.fov = 48;
+
+    this.targetDistance = this.distance;
+    this.targetTheta = this.theta;
+    this.targetPhi = this.phi;
+
+    this.minDistance = 4.5;
+    this.maxDistance = 240.0;
+
+    this.focusPos = vec3(0, 0, 0);
+    this.worldEye = vec3(0, 50, 95);
+    this.basis = new Float32Array(9);
+    this.viewMat = new Float32Array(16);
+    this.projMat = new Float32Array(16);
+    this.viewProj = new Float32Array(16);
+
+    this.isDragging = false;
+    this.lastX = 0;
+    this.lastY = 0;
+    this.pinchDist = 0;
+    this.userInteracting = false;
+    this.keys = new Set();
+
+    this._onPointerDown = this._onPointerDown.bind(this);
+    this._onPointerMove = this._onPointerMove.bind(this);
+    this._onPointerUp = this._onPointerUp.bind(this);
+    this._onWheel = this._onWheel.bind(this);
+    this._onTouchStart = this._onTouchStart.bind(this);
+    this._onTouchMove = this._onTouchMove.bind(this);
+    this._onKeyDown = this._onKeyDown.bind(this);
+    this._onKeyUp = this._onKeyUp.bind(this);
+    this._onContextMenu = (e) => e.preventDefault();
+  }
+
+  attach() {
+    if (this.active) return;
+    this.active = true;
+    const el = this.canvas;
+    el.addEventListener('pointerdown', this._onPointerDown);
+    window.addEventListener('pointermove', this._onPointerMove);
+    window.addEventListener('pointerup', this._onPointerUp);
+    window.addEventListener('pointercancel', this._onPointerUp);
+    el.addEventListener('wheel', this._onWheel, { passive: false });
+    el.addEventListener('contextmenu', this._onContextMenu);
+    el.addEventListener('touchstart', this._onTouchStart, { passive: true });
+    el.addEventListener('touchmove', this._onTouchMove, { passive: true });
+    window.addEventListener('keydown', this._onKeyDown);
+    window.addEventListener('keyup', this._onKeyUp);
+  }
+
+  detach() {
+    if (!this.active) return;
+    this.active = false;
+    this.isDragging = false;
+    this.userInteracting = false;
+    this.keys.clear();
+    const el = this.canvas;
+    el.removeEventListener('pointerdown', this._onPointerDown);
+    window.removeEventListener('pointermove', this._onPointerMove);
+    window.removeEventListener('pointerup', this._onPointerUp);
+    window.removeEventListener('pointercancel', this._onPointerUp);
+    el.removeEventListener('wheel', this._onWheel);
+    el.removeEventListener('contextmenu', this._onContextMenu);
+    el.removeEventListener('touchstart', this._onTouchStart);
+    el.removeEventListener('touchmove', this._onTouchMove);
+    window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('keyup', this._onKeyUp);
+  }
+
+  _onPointerDown(e) {
+    if (e.button !== 0 && e.button !== 2) return;
+    this.isDragging = true;
+    this.userInteracting = true;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    try { this.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+
+  _onPointerMove(e) {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastX;
+    const dy = e.clientY - this.lastY;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    this.targetTheta -= dx * 0.0052;
+    this.targetPhi = Math.max(0.06, Math.min(Math.PI - 0.06, this.targetPhi - dy * 0.0052));
+  }
+
+  _onPointerUp() {
+    this.isDragging = false;
+    this.userInteracting = false;
+  }
+
+  _onWheel(e) {
+    e.preventDefault();
+    const factor = Math.exp(e.deltaY * 0.00115);
+    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance * factor));
+  }
+
+  _onTouchStart(e) {
+    if (e.touches.length === 2) {
+      this.pinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }
+
+  _onTouchMove(e) {
+    if (e.touches.length === 2 && this.pinchDist > 0) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const ratio = this.pinchDist / Math.max(dist, 1);
+      this.pinchDist = dist;
+      this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance * ratio));
+    }
+  }
+
+  _onKeyDown(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    this.keys.add(e.code);
+  }
+
+  _onKeyUp(e) {
+    this.keys.delete(e.code);
+  }
+
+  flyTo(dist, theta, phi) {
+    if (dist !== undefined) this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, dist));
+    if (phi !== undefined) this.targetPhi = phi;
+    if (theta !== undefined) {
+      let diff = ((theta - this.targetTheta + Math.PI) % (2 * Math.PI)) - Math.PI;
+      if (diff < -Math.PI) diff += 2 * Math.PI;
+      this.targetTheta += diff;
+    }
+  }
+
+  update(dt, state, targetWorldPos, aspect) {
+    const rotSpd = 1.15 * dt;
+    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) this.targetTheta -= rotSpd;
+    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) this.targetTheta += rotSpd;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) {
+      this.targetPhi = Math.max(0.06, this.targetPhi - rotSpd * 0.85);
+    }
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) {
+      this.targetPhi = Math.min(Math.PI - 0.06, this.targetPhi + rotSpd * 0.85);
+    }
+    if (this.keys.has('Equal') || this.keys.has('NumpadAdd')) {
+      this.targetDistance = Math.max(this.minDistance, this.targetDistance * (1 - 1.1 * dt));
+    }
+    if (this.keys.has('Minus') || this.keys.has('NumpadSubtract')) {
+      this.targetDistance = Math.min(this.maxDistance, this.targetDistance * (1 + 1.1 * dt));
+    }
+
+    if (state.autoOrbit && !this.userInteracting && !state.paused) {
+      this.targetTheta += state.autoOrbitSpeed * dt;
+    }
+
+    const damp = 1.0 - Math.exp(-6.5 * dt);
+    this.distance += (this.targetDistance - this.distance) * damp;
+    this.theta += (this.targetTheta - this.theta) * damp;
+    this.phi += (this.targetPhi - this.phi) * damp;
+
+    const focusDamp = 1.0 - Math.exp(-7.5 * dt);
+    this.focusPos[0] += (targetWorldPos[0] - this.focusPos[0]) * focusDamp;
+    this.focusPos[1] += (targetWorldPos[1] - this.focusPos[1]) * focusDamp;
+    this.focusPos[2] += (targetWorldPos[2] - this.focusPos[2]) * focusDamp;
+
+    const sinPhi = Math.sin(this.phi);
+    const cosPhi = Math.cos(this.phi);
+    const sinTheta = Math.sin(this.theta);
+    const cosTheta = Math.cos(this.theta);
+
+    this.worldEye[0] = this.focusPos[0] + this.distance * sinPhi * sinTheta;
+    this.worldEye[1] = this.focusPos[1] + this.distance * cosPhi;
+    this.worldEye[2] = this.focusPos[2] + this.distance * sinPhi * cosTheta;
+
+    mat4Perspective(this.projMat, (this.fov * Math.PI) / 180, aspect, 0.25, 1600.0);
+    mat4LookAt(this.viewMat, this.worldEye, this.focusPos, [0, 1, 0]);
+    mat4Multiply(this.viewProj, this.projMat, this.viewMat);
+
+    const fwd = v3Normalize(vec3(), [
+      this.focusPos[0] - this.worldEye[0],
+      this.focusPos[1] - this.worldEye[1],
+      this.focusPos[2] - this.worldEye[2],
+    ]);
+    const right = v3Normalize(vec3(), [-fwd[2], 0, fwd[0]]);
+    if (Math.hypot(right[0], right[1], right[2]) < 1e-4) { right[0] = 1; right[1] = 0; right[2] = 0; }
+    const up = [
+      right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+
+    this.basis[0] = right[0]; this.basis[1] = right[1]; this.basis[2] = right[2];
+    this.basis[3] = up[0];    this.basis[4] = up[1];    this.basis[5] = up[2];
+    this.basis[6] = fwd[0];   this.basis[7] = fwd[1];   this.basis[8] = fwd[2];
+  }
+}
+
+exports.GalaxyCamera = GalaxyCamera;
+
+};
+
 __modules["js/audio.js"] = function(exports, __require) {
 // Procedural WebAudio Deep-Space Gravitational Soundscape
 // Generates an organic Hans-Zimmer-inspired dark harmonic drone + sub-bass rumble
@@ -7012,6 +8635,33 @@ const SOLAR_TABS = [
   { id: 'surface', label: '表面与光学' },
 ];
 
+const GALAXY_TABS = [
+  { id: 'structure', label: '星系结构' },
+  { id: 'dynamics',  label: '动力学与光学' },
+];
+
+const GALAXY_CONTROLS = {
+  structure: [
+    { type: 'toggle', key: 'showHalo',        label: '银晕球状星团与麦哲伦云' },
+    { type: 'toggle', key: 'showLandmarks',   label: '显示银河地标与太阳系定位' },
+    { type: 'button', action: 'galaxySolar',  label: '✦ 定位太阳系 · 猎户本地支臂' },
+    { type: 'slider', key: 'armTwist',        label: '旋臂缠绕紧度 (Arm Twist)',   min: 0.45, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'barStrength',     label: '中央恒星棒强度 (Bar)',       min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'dustOpacity',     label: '暗尘埃吸收带厚度 (Dust)',    min: 0.0,  max: 1.50, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'nebulaBrightness',label: 'H-II 与旋臂星云亮度',        min: 0.0,  max: 1.80, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  dynamics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'timeScale',       label: '银河自转流速 (Time Scale)',  min: 0.0,  max: 4.0,  step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'starDensity',     label: '恒星粒子密度 (Stars)',       min: 0.20, max: 1.0,  step: 0.02, fmt: (v) => `${Math.round(v * 115)}k` },
+    { type: 'slider', key: 'starSize',        label: '恒星发光尺度 (Star Size)',   min: 0.50, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.50, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
 const SOLAR_CONTROLS = {
   system: [
     { type: 'toggle', key: 'showOrbits',      label: '显示行星与卫星轨道线' },
@@ -7140,8 +8790,8 @@ class UIController {
     });
 
     // Rebuild parameter drawer tabs & controls for the active scene
-    const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS : SOLAR_TABS;
-    const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS : SOLAR_CONTROLS;
+    const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS : sceneId === 'solarsystem' ? SOLAR_TABS : GALAXY_TABS;
+    const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS : sceneId === 'solarsystem' ? SOLAR_CONTROLS : GALAXY_CONTROLS;
     this.activeTab = tabs[0].id;
     this._rebuildDrawer(tabs, specMap);
 
@@ -7157,11 +8807,17 @@ class UIController {
       document.getElementById('preset-subtitle').textContent = p ? p.subtitle : meta.summary;
       document.getElementById('controls-hint').innerHTML =
         '<span>拖拽旋转视角</span> · <span>滚轮缩放</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
-    } else {
+    } else if (sceneId === 'solarsystem') {
       this._buildSolarDock(scene.getPrimaryBodies(), scene.focusedId);
       this.updateSolarFocusUI(scene.getFocusedBodyInfo());
       document.getElementById('controls-hint').innerHTML =
         '<span>点击天体聚焦</span> · <span>滚轮放大看表面</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+    } else {
+      moonDock.style.display = 'none';
+      this._buildGalaxyDock(scene.getLandmarks(), scene.focusedId);
+      this.updateGalaxyLandmarkUI(scene.getFocusedLandmark());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>拖拽 360° 环绕银河</span> · <span>滚轮穿梭旋臂</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
     }
 
     this.syncFromState();
@@ -7306,6 +8962,59 @@ class UIController {
     });
   }
 
+  _buildGalaxyDock(landmarks, focusedId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    landmarks.forEach((lm) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${lm.id === focusedId ? 'active' : ''}`;
+      btn.dataset.landmark = lm.id;
+      btn.textContent = lm.name;
+      btn.title = `${lm.name} (${lm.enName})`;
+      btn.addEventListener('click', () => {
+        this.cb.onFocusGalaxyLandmark(lm.id);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  updateGalaxyLandmarkUI(lm) {
+    if (this.activeSceneId !== 'galaxy' || !lm) return;
+
+    document.getElementById('preset-subtitle').textContent =
+      `${lm.name} · ${lm.enName} · ${lm.category}`;
+
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.landmark === lm.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.toggle('is-surface-active', lm.id === 'solar' || lm.id === 'core');
+
+    document.getElementById('sc-title').textContent = `${lm.name} · ${lm.enName}`;
+    document.getElementById('sc-badge').textContent = lm.category;
+    document.getElementById('sc-desc').textContent = lm.facts.desc;
+
+    // Update stat labels cleanly for Galaxy context
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '银心距离 / 尺度';
+      stats[1].querySelector('span').textContent = '动力学 / 质量';
+      stats[2].querySelector('span').textContent = '恒星族群分布';
+      stats[3].querySelector('span').textContent = '演化特征';
+    }
+    document.getElementById('sc-temp').textContent = lm.facts.distCore;
+    document.getElementById('sc-diam').textContent = lm.facts.mass;
+    document.getElementById('sc-atmos').textContent = lm.facts.stars;
+    document.getElementById('sc-period').textContent = lm.facts.age;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = lm.id === 'solar' ? '✦ 已定位至太阳系视角' : '✦ 飞抵太阳系 · 望向银心';
+    primaryBtn.classList.toggle('active', lm.id === 'solar');
+    document.getElementById('btn-solar-overview').textContent = '银河全景';
+  }
+
   updateSolarFocusUI(info) {
     if (this.activeSceneId !== 'solarsystem' || !info) return;
     const { body, moons, isSurfaceView, parentBody } = info;
@@ -7342,6 +9051,14 @@ class UIController {
     card.style.display = 'flex';
     card.classList.toggle('is-surface-active', isSurfaceView);
 
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '表面温度';
+      stats[1].querySelector('span').textContent = '赤道直径';
+      stats[2].querySelector('span').textContent = '大气成分';
+      stats[3].querySelector('span').textContent = '轨道周期';
+    }
+
     document.getElementById('sc-title').textContent = `${body.name} · ${body.enName}`;
     document.getElementById('sc-badge').textContent = isSurfaceView ? '● 表面模拟 LOD 激活' : body.facts.category;
     document.getElementById('sc-desc').textContent = body.facts.surfaceDesc;
@@ -7353,6 +9070,7 @@ class UIController {
     const skimBtn = document.getElementById('btn-surface-skim');
     skimBtn.textContent = isSurfaceView ? '✦ 已在近轨表面视角' : '✦ 放大进入表面近轨模拟';
     skimBtn.classList.toggle('active', isSurfaceView);
+    document.getElementById('btn-solar-overview').textContent = '返回全景';
   }
 
   _updateRangeFill(input) {
@@ -7511,6 +9229,17 @@ const COSMIC_ATLAS = [
     summary: '太阳、八大行星、主要卫星与主小行星带实时轨道演进，放大任意天体可深入近轨表面程序化模拟。',
   },
   {
+    id: 'galaxy',
+    name: '银河系',
+    enName: 'MILKY WAY',
+    badge: 'SBbc · 115K STARS',
+    category: '宇宙大尺度结构',
+    status: 'active',
+    icon: '✺',
+    accent: '#7da6ff',
+    summary: '十万级恒星密度波四主旋臂、中央恒星棒与银心人马座 A*、暗尘埃裂带、H-II 星云、球状星团与大小麦哲伦云。',
+  },
+  {
     id: 'pulsar',
     name: '脉冲星磁层',
     enName: 'PULSAR MAGNETOSPHERE',
@@ -7528,7 +9257,7 @@ const COSMIC_ATLAS = [
     badge: 'COMING SOON',
     category: '星际介质结构',
     status: 'planned',
-    icon: '✺',
+    icon: '☁',
     accent: '#fb7185',
     summary: '体积光线步进模拟创生之柱、蟹状星云冲击波壳层与多波段电离气体云。',
   },
@@ -7542,17 +9271,6 @@ const COSMIC_ATLAS = [
     icon: '☄',
     accent: '#38bdf8',
     summary: '恒星掠过黑洞洛希极限时被强潮汐力撕碎并缠绕形成炽热潮汐吸积流的动态过程。',
-  },
-  {
-    id: 'galaxy',
-    name: '漩涡星系与并合',
-    enName: 'GALAXY DYNAMICS',
-    badge: 'COMING SOON',
-    category: '宇宙大尺度结构',
-    status: 'planned',
-    icon: '🌀',
-    accent: '#34d399',
-    summary: '十万级粒子密度波旋臂、暗物质晕引力势与双星系碰撞潮汐尾演化。',
   },
 ];
 

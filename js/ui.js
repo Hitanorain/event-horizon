@@ -56,6 +56,33 @@ const SOLAR_TABS = [
   { id: 'surface', label: '表面与光学' },
 ];
 
+const GALAXY_TABS = [
+  { id: 'structure', label: '星系结构' },
+  { id: 'dynamics',  label: '动力学与光学' },
+];
+
+const GALAXY_CONTROLS = {
+  structure: [
+    { type: 'toggle', key: 'showHalo',        label: '银晕球状星团与麦哲伦云' },
+    { type: 'toggle', key: 'showLandmarks',   label: '显示银河地标与太阳系定位' },
+    { type: 'button', action: 'galaxySolar',  label: '✦ 定位太阳系 · 猎户本地支臂' },
+    { type: 'slider', key: 'armTwist',        label: '旋臂缠绕紧度 (Arm Twist)',   min: 0.45, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'barStrength',     label: '中央恒星棒强度 (Bar)',       min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'dustOpacity',     label: '暗尘埃吸收带厚度 (Dust)',    min: 0.0,  max: 1.50, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'nebulaBrightness',label: 'H-II 与旋臂星云亮度',        min: 0.0,  max: 1.80, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  dynamics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'timeScale',       label: '银河自转流速 (Time Scale)',  min: 0.0,  max: 4.0,  step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'starDensity',     label: '恒星粒子密度 (Stars)',       min: 0.20, max: 1.0,  step: 0.02, fmt: (v) => `${Math.round(v * 115)}k` },
+    { type: 'slider', key: 'starSize',        label: '恒星发光尺度 (Star Size)',   min: 0.50, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.50, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
 const SOLAR_CONTROLS = {
   system: [
     { type: 'toggle', key: 'showOrbits',      label: '显示行星与卫星轨道线' },
@@ -184,8 +211,8 @@ export class UIController {
     });
 
     // Rebuild parameter drawer tabs & controls for the active scene
-    const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS : SOLAR_TABS;
-    const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS : SOLAR_CONTROLS;
+    const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS : sceneId === 'solarsystem' ? SOLAR_TABS : GALAXY_TABS;
+    const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS : sceneId === 'solarsystem' ? SOLAR_CONTROLS : GALAXY_CONTROLS;
     this.activeTab = tabs[0].id;
     this._rebuildDrawer(tabs, specMap);
 
@@ -201,11 +228,17 @@ export class UIController {
       document.getElementById('preset-subtitle').textContent = p ? p.subtitle : meta.summary;
       document.getElementById('controls-hint').innerHTML =
         '<span>拖拽旋转视角</span> · <span>滚轮缩放</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
-    } else {
+    } else if (sceneId === 'solarsystem') {
       this._buildSolarDock(scene.getPrimaryBodies(), scene.focusedId);
       this.updateSolarFocusUI(scene.getFocusedBodyInfo());
       document.getElementById('controls-hint').innerHTML =
         '<span>点击天体聚焦</span> · <span>滚轮放大看表面</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+    } else {
+      moonDock.style.display = 'none';
+      this._buildGalaxyDock(scene.getLandmarks(), scene.focusedId);
+      this.updateGalaxyLandmarkUI(scene.getFocusedLandmark());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>拖拽 360° 环绕银河</span> · <span>滚轮穿梭旋臂</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
     }
 
     this.syncFromState();
@@ -350,6 +383,59 @@ export class UIController {
     });
   }
 
+  _buildGalaxyDock(landmarks, focusedId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    landmarks.forEach((lm) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${lm.id === focusedId ? 'active' : ''}`;
+      btn.dataset.landmark = lm.id;
+      btn.textContent = lm.name;
+      btn.title = `${lm.name} (${lm.enName})`;
+      btn.addEventListener('click', () => {
+        this.cb.onFocusGalaxyLandmark(lm.id);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  updateGalaxyLandmarkUI(lm) {
+    if (this.activeSceneId !== 'galaxy' || !lm) return;
+
+    document.getElementById('preset-subtitle').textContent =
+      `${lm.name} · ${lm.enName} · ${lm.category}`;
+
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.landmark === lm.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.toggle('is-surface-active', lm.id === 'solar' || lm.id === 'core');
+
+    document.getElementById('sc-title').textContent = `${lm.name} · ${lm.enName}`;
+    document.getElementById('sc-badge').textContent = lm.category;
+    document.getElementById('sc-desc').textContent = lm.facts.desc;
+
+    // Update stat labels cleanly for Galaxy context
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '银心距离 / 尺度';
+      stats[1].querySelector('span').textContent = '动力学 / 质量';
+      stats[2].querySelector('span').textContent = '恒星族群分布';
+      stats[3].querySelector('span').textContent = '演化特征';
+    }
+    document.getElementById('sc-temp').textContent = lm.facts.distCore;
+    document.getElementById('sc-diam').textContent = lm.facts.mass;
+    document.getElementById('sc-atmos').textContent = lm.facts.stars;
+    document.getElementById('sc-period').textContent = lm.facts.age;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = lm.id === 'solar' ? '✦ 已定位至太阳系视角' : '✦ 飞抵太阳系 · 望向银心';
+    primaryBtn.classList.toggle('active', lm.id === 'solar');
+    document.getElementById('btn-solar-overview').textContent = '银河全景';
+  }
+
   updateSolarFocusUI(info) {
     if (this.activeSceneId !== 'solarsystem' || !info) return;
     const { body, moons, isSurfaceView, parentBody } = info;
@@ -386,6 +472,14 @@ export class UIController {
     card.style.display = 'flex';
     card.classList.toggle('is-surface-active', isSurfaceView);
 
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '表面温度';
+      stats[1].querySelector('span').textContent = '赤道直径';
+      stats[2].querySelector('span').textContent = '大气成分';
+      stats[3].querySelector('span').textContent = '轨道周期';
+    }
+
     document.getElementById('sc-title').textContent = `${body.name} · ${body.enName}`;
     document.getElementById('sc-badge').textContent = isSurfaceView ? '● 表面模拟 LOD 激活' : body.facts.category;
     document.getElementById('sc-desc').textContent = body.facts.surfaceDesc;
@@ -397,6 +491,7 @@ export class UIController {
     const skimBtn = document.getElementById('btn-surface-skim');
     skimBtn.textContent = isSurfaceView ? '✦ 已在近轨表面视角' : '✦ 放大进入表面近轨模拟';
     skimBtn.classList.toggle('active', isSurfaceView);
+    document.getElementById('btn-solar-overview').textContent = '返回全景';
   }
 
   _updateRangeFill(input) {

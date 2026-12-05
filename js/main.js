@@ -3,6 +3,7 @@
 import { HDRPostProcessor } from './postprocess.js';
 import { BlackHoleScene } from './scenes/blackhole/BlackHoleScene.js';
 import { SolarSystemScene } from './scenes/solarsystem/SolarSystemScene.js';
+import { GalaxyScene } from './scenes/galaxy/GalaxyScene.js';
 import { CosmicAudio } from './audio.js';
 import { UIController } from './ui.js';
 
@@ -38,6 +39,11 @@ function boot() {
           ui.updateSolarFocusUI(scenes.solarsystem.getFocusedBodyInfo());
         }
       }),
+      galaxy: new GalaxyScene(gl, canvas, post, (lm) => {
+        if (ui && activeSceneId === 'galaxy') {
+          ui.updateGalaxyLandmarkUI(lm);
+        }
+      }),
     };
   } catch (err) {
     console.error(err);
@@ -71,11 +77,15 @@ function boot() {
     onFocusSolarBody(bodyId, forceSurface = undefined) {
       if (activeSceneId !== 'solarsystem') return;
       const s = scenes.solarsystem;
-      // Clicking an already-focused planet toggles right into its low-orbit surface simulation!
       const skim = forceSurface !== undefined
         ? forceSurface
         : (s.focusedId === bodyId && bodyId !== 'sun' && !s.isSurfaceView);
       s.focusBody(bodyId, skim);
+    },
+
+    onFocusGalaxyLandmark(landmarkId) {
+      if (activeSceneId !== 'galaxy') return;
+      scenes.galaxy.focusLandmark(landmarkId);
     },
 
     onParamChange() {
@@ -92,10 +102,14 @@ function boot() {
       if (action === 'alignEinstein' && activeSceneId === 'blackhole') {
         scenes.blackhole.alignCameraToGalaxy();
         ui.syncFromState();
-      } else if (action === 'solarOverview' && activeSceneId === 'solarsystem') {
-        scenes.solarsystem.enterSystemOverview();
-      } else if (action === 'surfaceSkim' && activeSceneId === 'solarsystem') {
-        scenes.solarsystem.enterSurfaceInspection();
+      } else if (action === 'solarOverview') {
+        if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSystemOverview();
+        else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('overview');
+      } else if (action === 'surfaceSkim') {
+        if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSurfaceInspection();
+        else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
+      } else if (action === 'galaxySolar' && activeSceneId === 'galaxy') {
+        scenes.galaxy.focusLandmark('solar');
       }
     },
 

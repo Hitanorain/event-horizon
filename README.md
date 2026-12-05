@@ -6,6 +6,7 @@
 - GitHub Pages：https://hitanorain.github.io/event-horizon/
 - 黑洞视界直达：https://hitanorain.github.io/event-horizon/#blackhole
 - 太阳系直达：https://hitanorain.github.io/event-horizon/#solarsystem
+- 银河系直达：https://hitanorain.github.io/event-horizon/#galaxy
 
 ## 已上线场景
 
@@ -22,6 +23,12 @@
 - 土星与天王星多环带半透明光环（含真实光环阴影与行星本体投影）
 - 3D 实例化主小行星带与柯伊伯带
 - **动态近轨表面模拟 LOD**：点击或放大任意天体即可平滑切入低轨视角，程序化实时渲染撞击坑、云层、海洋高光、夜半球城市灯火、大红斑、火山熔岩口等表面细节
+
+### 3. 银河系（Milky Way）
+- 115,000 颗 GPU 实时密度波自转恒星粒子（SBbc 棒旋结构：中央恒星棒、银心人马座 A* 核球、英仙/盾牌-半人马/船底-人马/矩尺-外臂四大主旋臂 + 猎户本地支臂）
+- 体积旋臂发射星云（H-II 恒星诞生区）与双层暗色星际尘埃吸收带（侧视可见标志性暗尘埃裂带横贯银心）
+- 银晕球状星团群与大、小麦哲伦伴星系（LMC / SMC）
+- 太阳系精准定位脉冲环（距银心约 2.6 万光年）与 6 大银河地标一键飞抵视角，支持实时调节旋臂缠绕紧度、银棒强度、尘埃厚度与恒星粒子密度
 
 ## 离线单文件版本
 运行以下命令即可将项目打包为可离线双击运行的单个 HTML 文件 `cosmic-observatory-standalone.html`：
