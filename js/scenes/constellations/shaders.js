@@ -118,21 +118,33 @@ void main() {
   col += bgStars(dir, 92.0, 0.11 * mwBoost, 0.62);
   col += bgStars(dir, 175.0, 0.16 * mwBoost, 0.30);
 
-  // Razor-fine Celestial Equatorial RA/Dec Grid + Ecliptic Circle
+  // Delicate 1-pixel anti-aliased Celestial Equatorial Grid + Ecliptic (below bloom threshold, never looks like a cylinder!)
   if (uShowGrid > 0.5) {
     float dec = asin(clamp(dir.y, -1.0, 1.0)); // -PI/2 .. +PI/2
     float ra = atan(-dir.z, dir.x);           // -PI .. +PI
-    float decGrid = smoothstep(0.9993, 1.0, abs(cos(dec * 6.0))); // Every 15 deg
-    float raGrid  = smoothstep(0.9993, 1.0, abs(cos(ra * 12.0))) * smoothstep(1.52, 1.32, abs(dec)); // Every 1h
-    float eqLine  = exp(-abs(dec) * 460.0);
 
-    // Ecliptic plane tilted 23.44 deg from celestial equator
+    // 15-degree Declination parallels using screen-space fwidth for true 1px hairline width
+    float decUnits = dec * (12.0 / 3.14159265);
+    float decDist = abs(fract(decUnits + 0.5) - 0.5) / max(fwidth(decUnits), 0.0005);
+    float decLine = 1.0 - smoothstep(0.6, 1.5, decDist);
+
+    // 1-hour Right Ascension meridians (fade smoothly near poles)
+    float raUnits = ra * (12.0 / 3.14159265);
+    float raDist = abs(fract(raUnits + 0.5) - 0.5) / max(fwidth(raUnits), 0.0005);
+    float raLine = (1.0 - smoothstep(0.6, 1.5, raDist)) * smoothstep(1.48, 1.25, abs(dec));
+
+    // Celestial Equator (1.2px soft blue) & Ecliptic (1.2px warm gold)
+    float eqDist = abs(dec) / max(fwidth(dec), 0.0003);
+    float eqLine = 1.0 - smoothstep(0.7, 1.8, eqDist);
+
     vec3 eclPole = normalize(vec3(0.0, 0.9175, -0.3978));
-    float eclLine = exp(-abs(dot(dir, eclPole)) * 460.0);
+    float eclDot = dot(dir, eclPole);
+    float eclDist = abs(eclDot) / max(fwidth(eclDot), 0.0003);
+    float eclLine = 1.0 - smoothstep(0.7, 1.8, eclDist);
 
-    col += vec3(0.16, 0.30, 0.54) * max(decGrid, raGrid) * 0.24;
-    col += vec3(0.24, 0.56, 0.95) * eqLine * 0.34;
-    col += vec3(0.88, 0.66, 0.26) * eclLine * 0.30;
+    col += vec3(0.10, 0.19, 0.34) * max(decLine, raLine) * 0.16;
+    col += vec3(0.16, 0.38, 0.65) * eqLine * 0.24;
+    col += vec3(0.58, 0.42, 0.16) * eclLine * 0.24;
   }
 
   fragColor = vec4(col, 1.0);

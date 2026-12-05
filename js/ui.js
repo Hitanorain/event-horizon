@@ -115,8 +115,8 @@ const CONSTELLATION_TABS = [
 
 const CONSTELLATION_CONTROLS = {
   sky: [
-    { type: 'toggle', key: 'showGrid',        label: '天球赤道经纬网与黄道线' },
-    { type: 'toggle', key: 'showStarNames',   label: '显示亮星中文名与光年距离' },
+    { type: 'toggle', key: 'showGrid',        label: '天球赤道经纬网与黄道线 (RA/Dec)' },
+    { type: 'toggle', key: 'showStarNames',   label: '显示亮星英文名与光年距离' },
     { type: 'toggle', key: 'showLabels',      label: '显示天球星座名称标签' },
     { type: 'button', action: 'toggle3dDepth',label: '✦ 一键展开 / 还原 3D 光年景深' },
     { type: 'slider', key: 'starDepth',       label: '恒星真实 3D 光年景深',       min: 0.0,  max: 1.0,  step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
@@ -564,8 +564,9 @@ export class UIController {
       const btn = document.createElement('button');
       btn.className = `preset-btn ${c.id === selectedId ? 'active' : ''}`;
       btn.dataset.constellation = c.id;
-      btn.textContent = c.name.replace(/\s*\([^)]*\)/, '');
-      btn.title = `${c.name} (${c.enName}) · ${c.season}`;
+      const shortZh = c.name.replace(/\s*\([^)]*\)/, '').replace(/座$/, '');
+      btn.textContent = `${c.enName} ${shortZh}`;
+      btn.title = `${c.enName} · ${c.name} · ${c.season}`;
       btn.addEventListener('click', () => {
         this.cb.onSelectConstellation(c.id);
       });
@@ -577,7 +578,7 @@ export class UIController {
     if (this.activeSceneId !== 'constellations' || !c) return;
 
     document.getElementById('preset-subtitle').textContent =
-      `${c.name} · ${c.enName} (${c.latin}) · ${c.season}`;
+      `${c.enName} · ${c.name} (${c.latin}) · ${c.season}`;
 
     document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.constellation === c.id);
@@ -588,7 +589,7 @@ export class UIController {
     const is3d = starDepth > 0.1;
     card.classList.toggle('is-surface-active', is3d);
 
-    document.getElementById('sc-title').textContent = `${c.name} · ${c.enName}`;
+    document.getElementById('sc-title').textContent = `${c.enName} · ${c.name}`;
     document.getElementById('sc-badge').textContent = c.season;
     document.getElementById('sc-desc').textContent = c.desc;
 

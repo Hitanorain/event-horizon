@@ -157,7 +157,8 @@ export class ConstellationsScene {
     CONSTELLATIONS.forEach((c) => {
       const btn = document.createElement('button');
       btn.className = 'solar-label galaxy-label';
-      btn.innerHTML = `<span class="solar-label-dot"></span><span class="solar-label-text">${c.name}</span>`;
+      const shortZh = c.name.replace(/\s*\([^)]*\)/, '');
+      btn.innerHTML = `<span class="solar-label-dot"></span><span class="solar-label-text">${c.enName} · ${shortZh}</span>`;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.selectConstellation(c.id);
@@ -551,7 +552,7 @@ export class ConstellationsScene {
     const c = this.getSelectedConstellation();
     const depthPct = Math.round(this.state.starDepth * 100);
     return [
-      { label: '当前星座', value: `${c.name} (${c.latin})` },
+      { label: '当前星座', value: `${c.enName} · ${c.name.replace(/\s*\([^)]*\)/, '')}` },
       { label: '投影模式', value: depthPct > 5 ? `3D 实距 ${depthPct}%` : '地球天球视图', accent: depthPct > 5 },
       { label: '望远镜视场', value: `${this.fov.toFixed(0)}° FOV` },
       { label: '已收录星座', value: `${CONSTELLATIONS.length} 座` },
