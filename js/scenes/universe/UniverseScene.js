@@ -22,6 +22,8 @@ import {
   UNIVERSE_POINT_FRAG,
   STREAMLINE_VERT,
   STREAMLINE_FRAG,
+  LANIAKEA_ENVELOPE_FRAG,
+  RED_DOT_FRAG,
   CMB_SPHERE_VERT,
   CMB_SPHERE_FRAG,
 } from './shaders.js';
@@ -56,6 +58,8 @@ export class UniverseScene {
     this.programs = {
       points:     createProgram(gl, UNIVERSE_POINT_VERT, UNIVERSE_POINT_FRAG),
       streamline: createProgram(gl, STREAMLINE_VERT, STREAMLINE_FRAG),
+      envelope:   createProgram(gl, CMB_SPHERE_VERT, LANIAKEA_ENVELOPE_FRAG),
+      redDot:     createProgram(gl, BEACON_VERT, RED_DOT_FRAG),
       cmb:        createProgram(gl, CMB_SPHERE_VERT, CMB_SPHERE_FRAG),
       beacon:     createProgram(gl, BEACON_VERT, BEACON_FRAG),
     };
@@ -95,6 +99,7 @@ export class UniverseScene {
       const btn = document.createElement('button');
       let extraCls = '';
       if (item.accent === 'home') extraCls = 'is-solar-home';
+      else if (item.accent === 'red') extraCls = 'is-red-home';
       else if (item.accent === 'gold') extraCls = 'is-gold-node';
       else if (item.accent === 'void') extraCls = 'is-void-node';
       else if (item.accent === 'cyan') extraCls = 'is-cyan-node';
@@ -222,7 +227,28 @@ export class UniverseScene {
     const basis = this.camera.basis;
 
     // -------------------------------------------------------------------------
-    // 1. Dark Matter Cosmic Web Filament Strands (930-Gly Spiderweb)
+    // 1. Soft Warm Amber-Gold Laniakea Watershed Volume Envelope (Nature 2014 style!)
+    //    Fades smoothly when zooming into Local Group or way out to CMB
+    // -------------------------------------------------------------------------
+    const envVis = Math.max(0, Math.min(1, (this.camera.distance - 38) / 48))
+                 * Math.max(0, Math.min(1, (480 - this.camera.distance) / 220));
+    if (this.state.laniakeaFlow > 0.01 && envVis > 0.01) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.programs.envelope);
+      const eu = this.uniforms.envelope;
+      const envModel = mat4FromTRS(new Float32Array(16), [-6, -2, -4], 0.15, -0.18, [52, 46, 36]);
+      gl.uniformMatrix4fv(eu.uModel, false, envModel);
+      gl.uniformMatrix4fv(eu.uViewProj, false, vp);
+      gl.uniform3fv(eu.uCamPos, camEye);
+      gl.uniform1f(eu.uOpacity, this.state.laniakeaFlow * envVis);
+
+      gl.bindVertexArray(this.cmbSphere.vao);
+      gl.drawElements(gl.TRIANGLES, this.cmbSphere.indexCount, this.cmbSphere.indexType, 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Dark Matter Cosmic Web Filament Strands (930-Gly Spiderweb)
     // -------------------------------------------------------------------------
     if (this.state.filamentWeb > 0.01) {
       gl.enable(gl.BLEND);
@@ -238,7 +264,7 @@ export class UniverseScene {
     }
 
     // -------------------------------------------------------------------------
-    // 2. Animated Laniakea Supercluster Gravitational Flow Streamlines!
+    // 3. Silky Hierarchical Laniakea Watershed Streamlines & Blue External Diverging Flows!
     // -------------------------------------------------------------------------
     if (this.state.laniakeaFlow > 0.01) {
       gl.enable(gl.BLEND);
@@ -254,7 +280,7 @@ export class UniverseScene {
     }
 
     // -------------------------------------------------------------------------
-    // 3. 140,000+ Famous 3D Galaxies + Laniakea + Sloan Great Wall + Voronoi Cosmic Web
+    // 4. 140,000+ Famous 3D Galaxies + Laniakea + Sloan Great Wall + Voronoi Cosmic Web
     // -------------------------------------------------------------------------
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
@@ -272,7 +298,7 @@ export class UniverseScene {
     gl.drawArrays(gl.POINTS, 0, drawCount);
 
     // -------------------------------------------------------------------------
-    // 4. Great Attractor Radiance & Milky Way Home Reticle Beacon
+    // 5. Virgo Bright Knot, Great Attractor Glow & Iconic Red Milky Way Marker Dot!
     // -------------------------------------------------------------------------
     gl.useProgram(this.programs.beacon);
     const bu = this.uniforms.beacon;
@@ -282,19 +308,33 @@ export class UniverseScene {
     gl.uniform1f(bu.uTime, realTime);
     gl.bindVertexArray(this.beaconVao);
 
-    // Great Attractor golden gravitational basin glow at (-32, -8, -22)
     if (this.state.laniakeaFlow > 0.05) {
-      gl.uniform3f(bu.uWorldPos, -32.0, -8.0, -22.0);
-      gl.uniform1f(bu.uSize, 15.0 * this.state.laniakeaFlow);
+      // Soft warm glow at the Great Attractor saddle (-30, 10, -10)
+      gl.uniform3f(bu.uWorldPos, -30.0, 10.0, -10.0);
+      gl.uniform1f(bu.uSize, 9.5 * this.state.laniakeaFlow);
+      gl.uniform1i(bu.uBeaconType, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Luminous Virgo / Centaurus confluence glow (16, 4, 7)
+      gl.uniform3f(bu.uWorldPos, 16.0, 4.0, 7.0);
+      gl.uniform1f(bu.uSize, 8.5 * this.state.laniakeaFlow);
       gl.uniform1i(bu.uBeaconType, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 
-    // Milky Way home locator pulse at (0, 0, 0)
-    if (this.state.showLabels && this.camera.distance > 14 && this.camera.distance < 340) {
-      gl.uniform3f(bu.uWorldPos, 0, 0, 0);
-      gl.uniform1f(bu.uSize, Math.max(1.8, this.camera.distance * 0.038));
-      gl.uniform1i(bu.uBeaconType, 1);
+    // Iconic Nature-2014 Crimson Red Dot with White Ring pinpointing our Milky Way inside Laniakea!
+    if (this.state.showLabels && this.camera.distance > 22 && this.camera.distance < 340) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.programs.redDot);
+      const ru = this.uniforms.redDot;
+      gl.uniformMatrix4fv(ru.uViewProj, false, vp);
+      gl.uniform3f(ru.uCamRight, basis[0], basis[1], basis[2]);
+      gl.uniform3f(ru.uCamUp, basis[3], basis[4], basis[5]);
+      gl.uniform3f(ru.uWorldPos, 24.0, -5.0, 9.0);
+      gl.uniform1f(ru.uSize, Math.max(1.5, this.camera.distance * 0.022));
+      gl.uniform1f(ru.uTime, realTime);
+      gl.bindVertexArray(this.beaconVao);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 

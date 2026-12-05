@@ -327,6 +327,17 @@ body.cinema-mode .restore-hud-btn:hover {
   box-shadow: 0 0 8px #ffd166;
 }
 
+.galaxy-label.is-red-home {
+  border-color: rgba(255, 88, 88, 0.65);
+  background: rgba(34, 10, 14, 0.72);
+  color: #ffe8e8;
+}
+
+.galaxy-label.is-red-home .solar-label-dot {
+  background: #ff3b30;
+  box-shadow: 0 0 8px #ff3b30;
+}
+
 .galaxy-label.is-gold-node {
   border-color: rgba(246, 179, 82, 0.55);
   color: #ffe7bd;
@@ -8512,7 +8523,7 @@ const { createSphereMesh } = __require("js/scenes/solarsystem/geometry.js");
 const { BEACON_VERT, BEACON_FRAG } = __require("js/scenes/galaxy/shaders.js");
 const { UNIVERSE_DEFAULT_STATE, UNIVERSE_STOPS, UNIVERSE_EXTRA_LABELS, STOP_BY_ID } = __require("js/scenes/universe/data.js");
 const { createCosmicWebPoints, createLaniakeaFlowLines, createDarkMatterWebLines } = __require("js/scenes/universe/geometry.js");
-const { UNIVERSE_POINT_VERT, UNIVERSE_POINT_FRAG, STREAMLINE_VERT, STREAMLINE_FRAG, CMB_SPHERE_VERT, CMB_SPHERE_FRAG } = __require("js/scenes/universe/shaders.js");
+const { UNIVERSE_POINT_VERT, UNIVERSE_POINT_FRAG, STREAMLINE_VERT, STREAMLINE_FRAG, LANIAKEA_ENVELOPE_FRAG, RED_DOT_FRAG, CMB_SPHERE_VERT, CMB_SPHERE_FRAG } = __require("js/scenes/universe/shaders.js");
 const { UniverseCamera } = __require("js/scenes/universe/UniverseCamera.js");
 
 const QUALITY_SCALE = {
@@ -8544,6 +8555,8 @@ class UniverseScene {
     this.programs = {
       points:     createProgram(gl, UNIVERSE_POINT_VERT, UNIVERSE_POINT_FRAG),
       streamline: createProgram(gl, STREAMLINE_VERT, STREAMLINE_FRAG),
+      envelope:   createProgram(gl, CMB_SPHERE_VERT, LANIAKEA_ENVELOPE_FRAG),
+      redDot:     createProgram(gl, BEACON_VERT, RED_DOT_FRAG),
       cmb:        createProgram(gl, CMB_SPHERE_VERT, CMB_SPHERE_FRAG),
       beacon:     createProgram(gl, BEACON_VERT, BEACON_FRAG),
     };
@@ -8583,6 +8596,7 @@ class UniverseScene {
       const btn = document.createElement('button');
       let extraCls = '';
       if (item.accent === 'home') extraCls = 'is-solar-home';
+      else if (item.accent === 'red') extraCls = 'is-red-home';
       else if (item.accent === 'gold') extraCls = 'is-gold-node';
       else if (item.accent === 'void') extraCls = 'is-void-node';
       else if (item.accent === 'cyan') extraCls = 'is-cyan-node';
@@ -8710,7 +8724,28 @@ class UniverseScene {
     const basis = this.camera.basis;
 
     // -------------------------------------------------------------------------
-    // 1. Dark Matter Cosmic Web Filament Strands (930-Gly Spiderweb)
+    // 1. Soft Warm Amber-Gold Laniakea Watershed Volume Envelope (Nature 2014 style!)
+    //    Fades smoothly when zooming into Local Group or way out to CMB
+    // -------------------------------------------------------------------------
+    const envVis = Math.max(0, Math.min(1, (this.camera.distance - 38) / 48))
+                 * Math.max(0, Math.min(1, (480 - this.camera.distance) / 220));
+    if (this.state.laniakeaFlow > 0.01 && envVis > 0.01) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.programs.envelope);
+      const eu = this.uniforms.envelope;
+      const envModel = mat4FromTRS(new Float32Array(16), [-6, -2, -4], 0.15, -0.18, [52, 46, 36]);
+      gl.uniformMatrix4fv(eu.uModel, false, envModel);
+      gl.uniformMatrix4fv(eu.uViewProj, false, vp);
+      gl.uniform3fv(eu.uCamPos, camEye);
+      gl.uniform1f(eu.uOpacity, this.state.laniakeaFlow * envVis);
+
+      gl.bindVertexArray(this.cmbSphere.vao);
+      gl.drawElements(gl.TRIANGLES, this.cmbSphere.indexCount, this.cmbSphere.indexType, 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Dark Matter Cosmic Web Filament Strands (930-Gly Spiderweb)
     // -------------------------------------------------------------------------
     if (this.state.filamentWeb > 0.01) {
       gl.enable(gl.BLEND);
@@ -8726,7 +8761,7 @@ class UniverseScene {
     }
 
     // -------------------------------------------------------------------------
-    // 2. Animated Laniakea Supercluster Gravitational Flow Streamlines!
+    // 3. Silky Hierarchical Laniakea Watershed Streamlines & Blue External Diverging Flows!
     // -------------------------------------------------------------------------
     if (this.state.laniakeaFlow > 0.01) {
       gl.enable(gl.BLEND);
@@ -8742,7 +8777,7 @@ class UniverseScene {
     }
 
     // -------------------------------------------------------------------------
-    // 3. 140,000+ Famous 3D Galaxies + Laniakea + Sloan Great Wall + Voronoi Cosmic Web
+    // 4. 140,000+ Famous 3D Galaxies + Laniakea + Sloan Great Wall + Voronoi Cosmic Web
     // -------------------------------------------------------------------------
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
@@ -8760,7 +8795,7 @@ class UniverseScene {
     gl.drawArrays(gl.POINTS, 0, drawCount);
 
     // -------------------------------------------------------------------------
-    // 4. Great Attractor Radiance & Milky Way Home Reticle Beacon
+    // 5. Virgo Bright Knot, Great Attractor Glow & Iconic Red Milky Way Marker Dot!
     // -------------------------------------------------------------------------
     gl.useProgram(this.programs.beacon);
     const bu = this.uniforms.beacon;
@@ -8770,19 +8805,33 @@ class UniverseScene {
     gl.uniform1f(bu.uTime, realTime);
     gl.bindVertexArray(this.beaconVao);
 
-    // Great Attractor golden gravitational basin glow at (-32, -8, -22)
     if (this.state.laniakeaFlow > 0.05) {
-      gl.uniform3f(bu.uWorldPos, -32.0, -8.0, -22.0);
-      gl.uniform1f(bu.uSize, 15.0 * this.state.laniakeaFlow);
+      // Soft warm glow at the Great Attractor saddle (-30, 10, -10)
+      gl.uniform3f(bu.uWorldPos, -30.0, 10.0, -10.0);
+      gl.uniform1f(bu.uSize, 9.5 * this.state.laniakeaFlow);
+      gl.uniform1i(bu.uBeaconType, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Luminous Virgo / Centaurus confluence glow (16, 4, 7)
+      gl.uniform3f(bu.uWorldPos, 16.0, 4.0, 7.0);
+      gl.uniform1f(bu.uSize, 8.5 * this.state.laniakeaFlow);
       gl.uniform1i(bu.uBeaconType, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 
-    // Milky Way home locator pulse at (0, 0, 0)
-    if (this.state.showLabels && this.camera.distance > 14 && this.camera.distance < 340) {
-      gl.uniform3f(bu.uWorldPos, 0, 0, 0);
-      gl.uniform1f(bu.uSize, Math.max(1.8, this.camera.distance * 0.038));
-      gl.uniform1i(bu.uBeaconType, 1);
+    // Iconic Nature-2014 Crimson Red Dot with White Ring pinpointing our Milky Way inside Laniakea!
+    if (this.state.showLabels && this.camera.distance > 22 && this.camera.distance < 340) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.programs.redDot);
+      const ru = this.uniforms.redDot;
+      gl.uniformMatrix4fv(ru.uViewProj, false, vp);
+      gl.uniform3f(ru.uCamRight, basis[0], basis[1], basis[2]);
+      gl.uniform3f(ru.uCamUp, basis[3], basis[4], basis[5]);
+      gl.uniform3f(ru.uWorldPos, 24.0, -5.0, 9.0);
+      gl.uniform1f(ru.uSize, Math.max(1.5, this.camera.distance * 0.022));
+      gl.uniform1f(ru.uTime, realTime);
+      gl.bindVertexArray(this.beaconVao);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 
@@ -8983,18 +9032,18 @@ const UNIVERSE_STOPS = [
     name: '拉尼亚凯亚',
     enName: 'Laniakea Supercluster',
     category: '超星系团引力流域 · 5.2 亿光年',
-    pos: [-14, -3, -8],
-    camDist: 142,
-    camTheta: 0.65,
-    camPhi: 1.08,
+    pos: [-6, -2, -4],
+    camDist: 128,
+    camTheta: 0.18,
+    camPhi: 1.32,
     scaleLabel: '5.2 亿光年',
     isLabel: true,
     facts: {
       scale: '跨度约 5.2 亿光年',
       mass: '~10¹⁷ 太阳质量 (约 10 万个大星系)',
-      structure: '银河系、室女座、长蛇-半人马均流向巨引源',
-      highlight: '夏威夷语意为「无尽天堂」，由引力流线界定边界',
-      desc: '我们的家园超星系团——拉尼亚凯亚（Laniakea）。图中发光流线呈现星系群如江河支流般受引力牵引，共同汇向「巨引源」。',
+      structure: '红点为银河系；金色流线汇向巨引源，外围蓝线流向邻近超星系团',
+      highlight: '《Nature》2014 经典引力流域定义：如江河分水岭般划分星系归属',
+      desc: '拉尼亚凯亚（Laniakea）并非一团球状星云，而是由星系本动速度场勾勒出的「引力分水岭」：金色羽毛状流线逐级汇入干流奔向巨引源，外部蓝色流线则反向流往英仙-双鱼等邻近超星系团。',
     },
   },
   {
@@ -9096,18 +9145,19 @@ const UNIVERSE_STOPS = [
 
 // Additional 3D floating astronomical landmark markers inside the Observable Universe
 const UNIVERSE_EXTRA_LABELS = [
-  { id: 'lbl-mw',        name: '银河系',             pos: [0, 0, 0],             minDist: 1,   maxDist: 190, focusId: 'localgroup', accent: 'home' },
-  { id: 'lbl-m31',       name: '仙女座 M31',          pos: [7.8, 2.2, -5.4],      minDist: 1,   maxDist: 65,  focusId: 'localgroup' },
-  { id: 'lbl-m33',       name: '三角座 M33',          pos: [10.4, 1.4, -2.8],     minDist: 1,   maxDist: 42,  focusId: 'localgroup' },
-  { id: 'lbl-m51',       name: '涡状星系 M51',        pos: [-13.0, 5.2, 11.2],    minDist: 2,   maxDist: 70,  focusId: 'virgo' },
-  { id: 'lbl-m104',      name: '草帽星系 M104',       pos: [14.5, -6.4, 13.5],    minDist: 2,   maxDist: 75,  focusId: 'virgo' },
-  { id: 'lbl-m87',       name: '室女座 · M87',        pos: [24.0, 9.5, 19.0],     minDist: 6,   maxDist: 240, focusId: 'virgo' },
-  { id: 'lbl-ga',        name: '巨引源 (Great Attractor)', pos: [-32.0, -8.0, -22.0], minDist: 25, maxDist: 360, focusId: 'laniakea', accent: 'gold' },
-  { id: 'lbl-laniakea',  name: '拉尼亚凯亚超星系团',   pos: [-8.0, 28.0, -4.0],    minDist: 95,  maxDist: 520, focusId: 'laniakea', accent: 'cyan' },
-  { id: 'lbl-shapley',   name: '夏普力超星系团',      pos: [-82.0, -14.0, -52.0], minDist: 60,  maxDist: 540, focusId: 'greatwall' },
-  { id: 'lbl-pp',        name: '英仙-双鱼超星系团',    pos: [86.0, -12.0, -58.0],  minDist: 60,  maxDist: 540, focusId: 'greatwall' },
-  { id: 'lbl-sloan',     name: '史隆长城 (Sloan Great Wall)', pos: [88.0, 56.0, 62.0], minDist: 90, maxDist: 680, focusId: 'greatwall', accent: 'gold' },
-  { id: 'lbl-bootes',    name: '牧夫座巨洞 (Boötes Void)',    pos: [72.0, 26.0, -68.0], minDist: 70, maxDist: 520, focusId: 'greatwall', accent: 'void' },
+  { id: 'lbl-mw',        name: '银河系 (Milky Way)',    pos: [24.0, -5.0, 9.0],     minDist: 20,  maxDist: 260, focusId: 'localgroup', accent: 'red' },
+  { id: 'lbl-mw-local',  name: '银河系',                pos: [0, 0, 0],             minDist: 1,   maxDist: 28,  focusId: 'localgroup', accent: 'home' },
+  { id: 'lbl-m31',       name: '仙女座 M31',            pos: [7.8, 2.2, -5.4],      minDist: 1,   maxDist: 45,  focusId: 'localgroup' },
+  { id: 'lbl-m33',       name: '三角座 M33',            pos: [10.4, 1.4, -2.8],     minDist: 1,   maxDist: 35,  focusId: 'localgroup' },
+  { id: 'lbl-m51',       name: '涡状星系 M51',          pos: [-13.0, 5.2, 11.2],    minDist: 2,   maxDist: 55,  focusId: 'virgo' },
+  { id: 'lbl-m104',      name: '草帽星系 M104',         pos: [14.5, -6.4, 13.5],    minDist: 2,   maxDist: 60,  focusId: 'virgo' },
+  { id: 'lbl-m87',       name: '室女座 · M87',          pos: [16.5, 4.0, 7.0],      minDist: 10,  maxDist: 220, focusId: 'virgo' },
+  { id: 'lbl-ga',        name: '巨引源 (Great Attractor)', pos: [-30.0, 10.0, -10.0], minDist: 35, maxDist: 340, focusId: 'laniakea', accent: 'gold' },
+  { id: 'lbl-laniakea',  name: 'Laniakea 拉尼亚凯亚',   pos: [-24.0, -24.0, 12.0],  minDist: 75,  maxDist: 480, focusId: 'laniakea', accent: 'gold' },
+  { id: 'lbl-shapley',   name: '夏普力超星系团',         pos: [-82.0, 26.0, -40.0],  minDist: 85,  maxDist: 540, focusId: 'greatwall' },
+  { id: 'lbl-pp',        name: '英仙-双鱼超星系团',      pos: [78.0, -10.0, -24.0],  minDist: 85,  maxDist: 540, focusId: 'greatwall', accent: 'cyan' },
+  { id: 'lbl-sloan',     name: '史隆长城 (Sloan Great Wall)', pos: [88.0, 56.0, 62.0], minDist: 110, maxDist: 680, focusId: 'greatwall', accent: 'gold' },
+  { id: 'lbl-bootes',    name: '牧夫座巨洞 (Boötes Void)',    pos: [72.0, 26.0, -68.0], minDist: 90, maxDist: 520, focusId: 'greatwall', accent: 'void' },
 ];
 
 const STOP_BY_ID = Object.fromEntries(UNIVERSE_STOPS.map((s) => [s.id, s]));
@@ -9261,42 +9311,54 @@ function createCosmicWebPoints(gl) {
     }
   }
 
-  // ---- B. Laniakea Supercluster Galaxies (Converging Tributary Filaments into Great Attractor!) ----
-  const ga = [-32.0, -8.0, -22.0]; // Great Attractor hub
-  const laniakeaLobes = [
-    { start: [24.0, 9.5, 19.0],    weight: 0.30, spread: 8.5,  col: [0.65, 0.84, 1.0] },  // Virgo Supercluster lobe
-    { start: [0.0, 0.0, 0.0],      weight: 0.14, spread: 6.5,  col: [0.55, 0.85, 1.0] },  // Local Group / Milky Way filament
-    { start: [-18.0, -5.0, -14.0], weight: 0.22, spread: 9.0,  col: [1.0, 0.84, 0.56] },  // Hydra-Centaurus core
-    { start: [-46.0, -18.0, 14.0], weight: 0.18, spread: 10.5, col: [0.78, 0.72, 1.0] },  // Pavo-Indus lobe
-    { start: [14.0, -24.0, -28.0], weight: 0.16, spread: 10.0, col: [0.68, 0.80, 1.0] },  // Southern Supercluster lobe
+  // ---- B. Laniakea Supercluster Galaxies (Organic Feather/Watershed Distribution!) ----
+  // Follows the exact iconic Nature 2014 Laniakea watershed architecture:
+  // Great Attractor saddle (-30, 10, -10) fed by braided river trunks (Virgo-Centaurus, Pavo-Indus, Southern, Northern)
+  const ga = [-30.0, 10.0, -10.0];
+  const trunkPaths = [
+    // Trunk 0: Milky Way (24,-5,9) -> Virgo (16,4,7) -> Centaurus (-8,13,-2) -> Great Attractor (-30,10,-10)
+    [[24, -5, 9], [16, 4, 7], [-6, 13, -1], ga],
+    // Trunk 1: Outer Right Pavo-Indus / Local Void flank -> curves gracefully into Centaurus -> GA
+    [[34, 4, 14], [18, 6, 8], [-6, 13, -1], ga],
+    // Trunk 2: Sweeping Lower-Right Golden Feather Fan -> curves down-left into Norma/Hydra -> GA
+    [[22, -26, 4], [2, -22, -2], [-18, -10, -7], ga],
+    // Trunk 3: Deep Southern Antlia-Hydra Spine -> rises gracefully into Great Attractor!
+    [[-10, -40, 2], [-18, -22, -4], [-25, -4, -8], ga],
+    // Trunk 4: Upper Northern Hydra-Centaurus Plume
+    [[-24, 40, -14], [-30, 26, -12], [-32, 16, -11], ga],
   ];
 
+  function evalCubic(pts, t) {
+    const inv = 1 - t;
+    const a = inv * inv * inv;
+    const b = 3 * inv * inv * t;
+    const c = 3 * inv * t * t;
+    const d = t * t * t;
+    return [
+      a * pts[0][0] + b * pts[1][0] + c * pts[2][0] + d * pts[3][0],
+      a * pts[0][1] + b * pts[1][1] + c * pts[2][1] + d * pts[3][1],
+      a * pts[0][2] + b * pts[1][2] + c * pts[2][2] + d * pts[3][2],
+    ];
+  }
+
   for (let i = 0; i < laniakeaCount; i++) {
-    let pick = rand();
-    let lobe = laniakeaLobes[0];
-    for (const lb of laniakeaLobes) {
-      pick -= lb.weight;
-      if (pick <= 0) { lobe = lb; break; }
-    }
-    const t = Math.pow(rand(), 0.82); // Denser near the Great Attractor basin!
-    const [sx, sy, sz] = lobe.start;
-    // Gentle curved cosmic tributary path toward Great Attractor
-    const arc = Math.sin(t * Math.PI);
-    const px = sx + (ga[0] - sx) * t + arc * 4.5 * Math.sin(sx * 0.1);
-    const py = sy + (ga[1] - sy) * t + arc * 3.5;
-    const pz = sz + (ga[2] - sz) * t + arc * 4.5 * Math.cos(sz * 0.1);
+    const trIdx = i % trunkPaths.length;
+    const t = Math.pow(rand(), 0.85);
+    const pt = evalCubic(trunkPaths[trIdx], t);
 
-    const sp = lobe.spread * (0.45 + 0.75 * (1.0 - t * 0.5));
-    const gx = px + gauss(rand) * sp;
-    const gy = py + gauss(rand) * sp * 0.65;
-    const gz = pz + gauss(rand) * sp;
+    // Wide organic watershed halo near outer fringe, tightening into luminous braided trunks near GA
+    const spread = (3.2 + 12.0 * (1.0 - t * 0.72)) * (trIdx === 0 ? 0.65 : 1.0);
+    const gx = pt[0] + gauss(rand) * spread;
+    const gy = pt[1] + gauss(rand) * spread * 0.85;
+    const gz = pt[2] + gauss(rand) * spread * 0.65;
 
-    const hot = Math.pow(t, 1.8);
-    const cr = lobe.col[0] * (1 - hot * 0.35) + 1.0 * hot * 0.45;
-    const cg = lobe.col[1] * (1 - hot * 0.25) + 0.78 * hot * 0.35;
-    const cb = lobe.col[2] * (1 - hot * 0.45) + 0.42 * hot * 0.20;
-    const size = 1.0 + Math.pow(rand(), 3.0) * 2.4;
-    const lum = 0.55 + Math.pow(rand(), 2.6) * 2.2;
+    // Warm ivory-gold Laniakea galaxy sparkle (matching the Nature video palette!)
+    const warm = 0.55 + 0.45 * t;
+    const cr = 1.0;
+    const cg = 0.78 + 0.16 * warm;
+    const cb = 0.42 + 0.34 * warm;
+    const size = 0.75 + Math.pow(rand(), 3.2) * 1.9;
+    const lum = 0.38 + Math.pow(rand(), 2.8) * 1.85;
     pushPoint(gx, gy, gz, cr, cg, cb, size, lum, 1.0);
   }
 
@@ -9465,61 +9527,128 @@ function createCosmicWebPoints(gl) {
 }
 
 // -----------------------------------------------------------------------------
-// 2. Build 320 Animated 3D Laniakea Gravitational Flow Streamlines (Nature 2014 style!)
-//    Each segment vertex stores: aPos(3), aFlow(u: 0..1 along flow -> GA, seed, isMilkyWayStream)
+// 2. Build 720 Silky Hierarchical Laniakea Watershed Streamlines (Nature 2014 style!)
+//    - 540 Warm Golden-White Feather/River Tributaries merging into braided trunks -> Great Attractor
+//    - 180 Cool Sapphire-Blue External Diverging Streamlines flowing AWAY to Perseus-Pisces & Shapley!
+//    aFlow: (u: 0..1 along stream, seed, type: 0=Laniakea golden feather, 1=MilkyWay-Virgo trunk, 3=External blue diverging)
 // -----------------------------------------------------------------------------
 function createLaniakeaFlowLines(gl) {
   const rand = createRng(20140903);
-  const ga = [-32.0, -8.0, -22.0]; // Great Attractor convergence point
-  const streamCount = 320;
-  const segs = 22;
+  const ga = [-30.0, 10.0, -10.0]; // Great Attractor convergence saddle
+
+  // 5 major braided river trunks defining Laniakea's organic feather / leaf-vein silhouette!
+  const trunks = [
+    // 0: Milky Way (24,-5,9) -> Virgo bright knot (16,4,7) -> Centaurus (-6,13,-1) -> Great Attractor
+    { pts: [[24, -5, 9], [16, 4, 7], [-6, 13, -1], ga], count: 85,  spread: 7.5,  isHome: true },
+    // 1: Right-side Virgo / Southern-Virgo sweeping tributaries merging into trunk 0
+    { pts: [[36, 4, 12], [20, 6, 8], [-4, 13, -1], ga], count: 105, spread: 15.0, isHome: false },
+    // 2: Iconic Broad Golden Feather Fan sweeping from lower-right/center into Norma spine -> GA
+    { pts: [[24, -26, 6], [4, -20, 0], [-16, -6, -6], ga], count: 160, spread: 19.0, isHome: false },
+    // 3: Deep Southern Hydra-Antlia curved spine rising gracefully into GA
+    { pts: [[-10, -44, 4], [-18, -24, -4], [-25, -4, -8], ga], count: 115, spread: 16.0, isHome: false },
+    // 4: Upper Northern Hydra-Centaurus plume curving down into GA
+    { pts: [[-22, 44, -14], [-29, 28, -12], [-32, 16, -11], ga], count: 75,  spread: 15.0, isHome: false },
+  ];
+
+  function evalCubic(pts, t) {
+    const inv = 1 - t;
+    const a = inv * inv * inv;
+    const b = 3 * inv * inv * t;
+    const c = 3 * inv * t * t;
+    const d = t * t * t;
+    return [
+      a * pts[0][0] + b * pts[1][0] + c * pts[2][0] + d * pts[3][0],
+      a * pts[0][1] + b * pts[1][1] + c * pts[2][1] + d * pts[3][1],
+      a * pts[0][2] + b * pts[1][2] + c * pts[2][2] + d * pts[3][2],
+    ];
+  }
 
   const verts = [];
   const flows = [];
+  const segs = 34;
 
-  for (let s = 0; s < streamCount; s++) {
-    const isHomeStream = s < 14; // Highlight golden-cyan streams flowing right through Milky Way & Virgo!
-    let sx, sy, sz;
-    if (isHomeStream) {
-      sx = (s < 7 ? 0.0 : 24.0) + gauss(rand) * 6.0;
-      sy = (s < 7 ? 0.0 : 9.5) + gauss(rand) * 5.0;
-      sz = (s < 7 ? 0.0 : 19.0) + gauss(rand) * 6.0;
-    } else {
-      const rad = 26 + Math.pow(rand(), 0.72) * 58;
-      const th = rand() * Math.PI * 2;
-      const ph = Math.acos(2 * rand() - 1);
-      // Slightly flattened ellipsoid watershed centered around Laniakea
-      sx = -14 + rad * Math.sin(ph) * Math.cos(th);
-      sy = -4 + rad * Math.cos(ph) * 0.62;
-      sz = -8 + rad * Math.sin(ph) * Math.sin(th);
-    }
+  // A. Inside Laniakea: Hierarchical feather/river merging streamlines!
+  for (const tr of trunks) {
+    for (let s = 0; s < tr.count; s++) {
+      // Each tributary starts at a random offset around the outer watershed,
+      // then smoothly merges INTO the braided trunk spine as t -> 0.55..1.0!
+      const isTightHome = tr.isHome && s < 22;
+      const ox = gauss(rand) * (isTightHome ? 1.4 : tr.spread);
+      const oy = gauss(rand) * (isTightHome ? 1.4 : tr.spread * 0.92);
+      const oz = gauss(rand) * (isTightHome ? 1.2 : tr.spread * 0.65);
 
-    // Swirl control point for graceful organic river-tributary curvature
-    const midX = (sx + ga[0]) * 0.5 + (rand() - 0.5) * 20;
-    const midY = (sy + ga[1]) * 0.5 + (rand() - 0.5) * 14;
-    const midZ = (sz + ga[2]) * 0.5 + (rand() - 0.5) * 20;
-    const seed = rand() * 100.0;
+      // Stagger start parameter along the watershed so tributaries peel in continuously like feather barbs!
+      const tStart = isTightHome ? 0.0 : rand() * 0.42;
+      const mergeRate = isTightHome ? 2.8 : (1.55 + rand() * 1.45);
+      const seed = rand() * 100.0;
+      const typeVal = isTightHome ? 1.0 : 0.0;
 
-    // Subtle basin scatter at Great Attractor so 320 tributaries form a luminous hub rather than 1 singular pixel
-    const gaX = ga[0] + gauss(rand) * 2.4;
-    const gaY = ga[1] + gauss(rand) * 1.8;
-    const gaZ = ga[2] + gauss(rand) * 2.4;
+      // Slight organic swirl wobble
+      const wx = (rand() - 0.5) * 4.5;
+      const wy = (rand() - 0.5) * 4.5;
+      const wz = (rand() - 0.5) * 3.5;
 
-    let prev = null;
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      const inv = 1 - t;
-      // Quadratic Bezier tributary curve from watershed edge into Great Attractor
-      const px = inv * inv * sx + 2 * inv * t * midX + t * t * gaX;
-      const py = inv * inv * sy + 2 * inv * t * midY + t * t * gaY;
-      const pz = inv * inv * sz + 2 * inv * t * midZ + t * t * gaZ;
+      let prev = null;
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs; // 0..1 along this individual streamline
+        const t = tStart + (1.0 - tStart) * u;
+        const spine = evalCubic(tr.pts, t);
 
-      if (prev) {
-        verts.push(prev[0], prev[1], prev[2], px, py, pz);
-        flows.push((i - 1) / segs, seed, isHomeStream ? 1.0 : 0.0);
-        flows.push(t, seed, isHomeStream ? 1.0 : 0.0);
+        // Exponential tributary funneling: starts wide on the watershed rim, braids tightly into the trunk!
+        const funnel = Math.pow(1.0 - u, mergeRate);
+        const swell = Math.sin(u * Math.PI) * (1.0 - u * 0.65);
+
+        // Keep tiny natural dispersion at GA so lines form a silk ribbon rather than 1 pixel spike
+        const gaDisp = u * u * 0.04;
+        const px = spine[0] + ox * (funnel + gaDisp) + wx * swell;
+        const py = spine[1] + oy * (funnel + gaDisp) + wy * swell;
+        const pz = spine[2] + oz * (funnel + gaDisp) + wz * swell;
+
+        if (prev) {
+          verts.push(prev[0], prev[1], prev[2], px, py, pz);
+          flows.push((i - 1) / segs, seed, typeVal);
+          flows.push(u, seed, typeVal);
+        }
+        prev = [px, py, pz];
       }
-      prev = [px, py, pz];
+    }
+  }
+
+  // B. Outside Laniakea Watershed Divide: Cool Ice-Blue Diverging Flows toward Perseus-Pisces & Shapley!
+  const externalBasins = [
+    { sink: [84, -14, -18], rimCenter: [44, -4, 4],  count: 105 }, // Perseus-Pisces pulling right!
+    { sink: [-82, 34, -36], rimCenter: [-54, 24, -16], count: 75 }, // Shapley/Coma pulling upper-left!
+  ];
+
+  for (const ext of externalBasins) {
+    for (let s = 0; s < ext.count; s++) {
+      const sx = ext.rimCenter[0] + gauss(rand) * 14.0;
+      const sy = ext.rimCenter[1] + gauss(rand) * 26.0;
+      const sz = ext.rimCenter[2] + gauss(rand) * 18.0;
+
+      const midX = (sx + ext.sink[0]) * 0.5 + (rand() - 0.5) * 14;
+      const midY = (sy + ext.sink[1]) * 0.5 + (rand() - 0.5) * 16;
+      const midZ = (sz + ext.sink[2]) * 0.5 + (rand() - 0.5) * 14;
+      const ex = ext.sink[0] + gauss(rand) * 6.0;
+      const ey = ext.sink[1] + gauss(rand) * 8.0;
+      const ez = ext.sink[2] + gauss(rand) * 6.0;
+      const seed = rand() * 100.0;
+
+      let prev = null;
+      const extSegs = 22;
+      for (let i = 0; i <= extSegs; i++) {
+        const u = i / extSegs;
+        const inv = 1 - u;
+        const px = inv * inv * sx + 2 * inv * u * midX + u * u * ex;
+        const py = inv * inv * sy + 2 * inv * u * midY + u * u * ey;
+        const pz = inv * inv * sz + 2 * inv * u * midZ + u * u * ez;
+        if (prev) {
+          verts.push(prev[0], prev[1], prev[2], px, py, pz);
+          flows.push((i - 1) / extSegs, seed, 3.0); // type 3.0 = cool sapphire diverging external flow!
+          flows.push(u, seed, 3.0);
+        }
+        prev = [px, py, pz];
+      }
     }
   }
 
@@ -9710,34 +9839,102 @@ void main() {
   float seed = vFlow.y;
   float type = vFlow.z;
 
-  if (type > 1.5) {
-    // Translucent 3D Dark Matter Cosmic Web Filament Strands
-    float pulse = 0.72 + 0.28 * sin(uTime * 0.45 + seed + u * 3.14159);
-    vec3 col = vec3(0.32, 0.36, 0.92) * 0.19 * pulse * uStrength;
+  if (type > 2.5) {
+    // External Diverging Supercluster Flows OUTSIDE Laniakea Watershed (Cool Sapphire-Blue!)
+    float head = fract(uTime * 0.22 + seed * 0.073);
+    float distToPulse = fract(head - u);
+    float pulse = exp(-distToPulse * 6.5) * 0.75;
+    float fade = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.84, u);
+    vec3 col = vec3(0.26, 0.48, 0.96) * (0.22 + pulse * 0.55) * fade * uStrength * 0.55;
     fragColor = vec4(col, 1.0);
     return;
   }
 
-  // Laniakea Gravitational Watershed Streamlines flowing continuously toward the Great Attractor (u: 0 -> 1)!
-  float head = fract(uTime * 0.26 + seed * 0.073);
+  if (type > 1.5) {
+    // Translucent 3D Dark Matter Cosmic Web Filament Strands (Outer Observable Universe)
+    float pulse = 0.72 + 0.28 * sin(uTime * 0.45 + seed + u * 3.14159);
+    vec3 col = vec3(0.28, 0.34, 0.88) * 0.15 * pulse * uStrength;
+    fragColor = vec4(col, 1.0);
+    return;
+  }
+
+  // Inside Laniakea Watershed: Iconic Nature-2014 Silky Warm Gold & Incandescent Cream-White Braided Rivers!
+  float head = fract(uTime * 0.20 + seed * 0.073);
   float distToPulse = fract(head - u);
-  // Crisp comet-like glowing pulse streaming along each tributary curve
-  float pulse = exp(-distToPulse * 7.5) * 1.45;
-  float baseLine = 0.22 + 0.32 * smoothstep(0.0, 0.85, u);
-  float endFade = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.94, u);
+  float pulse = exp(-distToPulse * 7.5) * 0.85;
+  float baseLine = 0.18 + 0.28 * smoothstep(0.0, 0.75, u);
+  float endFade = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.96, u);
 
   vec3 col;
   if (type > 0.5) {
-    // Highlighted Milky Way & Virgo tributary streams (luminous cyan-gold!)
-    col = mix(vec3(0.32, 0.86, 1.35), vec3(1.55, 1.15, 0.52), smoothstep(0.35, 0.95, u));
-    col *= (baseLine * 1.6 + pulse * 1.45);
+    // Highlighted Milky Way -> Virgo -> Centaurus -> Great Attractor luminous white-gold trunk!
+    col = mix(vec3(1.15, 0.88, 0.45), vec3(1.55, 1.38, 0.96), smoothstep(0.15, 0.85, u));
+    col *= (baseLine * 1.35 + pulse * 0.95);
   } else {
-    // Laniakea tributary filaments (Nature 2014 ice-blue -> golden convergence at Great Attractor)
-    col = mix(vec3(0.28, 0.58, 1.18), vec3(1.25, 0.84, 0.44), pow(u, 1.8));
-    col *= (baseLine + pulse * 0.95);
+    // Delicate golden-amber Laniakea feather tributaries brightening into pale gold where they braid!
+    col = mix(vec3(0.95, 0.62, 0.18), vec3(1.32, 1.04, 0.56), pow(u, 1.25));
+    col *= (baseLine + pulse * 0.65);
   }
 
-  fragColor = vec4(col * endFade * uStrength * 0.58, 1.0);
+  fragColor = vec4(col * endFade * uStrength * 0.36, 1.0);
+}
+`;
+
+// =============================================================================
+// 2b. Soft Translucent Warm Amber-Gold Laniakea Watershed Envelope & Red Milky Way Dot
+// =============================================================================
+const LANIAKEA_ENVELOPE_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vLocalDir;
+in vec3 vWorldPos;
+in vec3 vWorldNorm;
+out vec4 fragColor;
+
+uniform vec3 uCamPos;
+uniform float uOpacity;
+
+void main() {
+  if (uOpacity <= 0.005) discard;
+
+  vec3 N = normalize(vWorldNorm);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  float ndv = abs(dot(N, V));
+
+  // Soft volumetric amber-gold gravitational watershed boundary (brightest inside, gentle smooth edge fade)
+  float body = pow(ndv, 0.75);
+  float rimSoft = smoothstep(0.0, 0.42, ndv);
+  vec3 gold = mix(vec3(0.42, 0.24, 0.04), vec3(0.72, 0.48, 0.10), body);
+
+  float alpha = clamp(rimSoft * (0.14 + 0.14 * body) * uOpacity, 0.0, 0.34);
+  fragColor = vec4(gold, alpha);
+}
+`;
+
+const RED_DOT_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform float uTime;
+
+void main() {
+  float r = length(vUv);
+  if (r > 1.0) discard;
+
+  // Iconic Nature-2014 Milky Way crimson-red marker dot with crisp luminous white ring!
+  float coreRed = smoothstep(0.46, 0.34, r);
+  float whiteRing = smoothstep(0.62, 0.48, r) * smoothstep(0.32, 0.44, r);
+  float pulse = 0.5 + 0.5 * sin(uTime * 2.8);
+  float dRing = (r - (0.64 + 0.24 * fract(uTime * 0.42))) / 0.04;
+  float outerPulse = exp(-(dRing * dRing)) * (1.0 - fract(uTime * 0.42)) * 0.55;
+
+  vec3 col = vec3(1.85, 0.12, 0.08) * coreRed
+           + vec3(1.5, 1.48, 1.42) * (whiteRing * (0.85 + 0.2 * pulse) + outerPulse);
+  float alpha = clamp(coreRed + whiteRing + outerPulse, 0.0, 1.0);
+  if (alpha < 0.01) discard;
+  fragColor = vec4(col, alpha);
 }
 `;
 
@@ -9854,6 +10051,8 @@ exports.UNIVERSE_POINT_VERT = UNIVERSE_POINT_VERT;
 exports.UNIVERSE_POINT_FRAG = UNIVERSE_POINT_FRAG;
 exports.STREAMLINE_VERT = STREAMLINE_VERT;
 exports.STREAMLINE_FRAG = STREAMLINE_FRAG;
+exports.LANIAKEA_ENVELOPE_FRAG = LANIAKEA_ENVELOPE_FRAG;
+exports.RED_DOT_FRAG = RED_DOT_FRAG;
 exports.CMB_SPHERE_VERT = CMB_SPHERE_VERT;
 exports.CMB_SPHERE_FRAG = CMB_SPHERE_FRAG;
 
@@ -9869,10 +10068,10 @@ class UniverseCamera {
     this.canvas = canvas;
     this.active = false;
 
-    // Open directly on the breathtaking Laniakea Supercluster gravitational watershed!
-    this.distance = 142.0;
-    this.theta = 0.65;
-    this.phi = 1.08;
+    // Open directly on the breathtaking Nature-2014 Laniakea Supercluster gravitational watershed!
+    this.distance = 128.0;
+    this.theta = 0.18;
+    this.phi = 1.32;
     this.fov = 48;
 
     this.targetDistance = this.distance;
@@ -9882,7 +10081,7 @@ class UniverseCamera {
     this.minDistance = 4.0;
     this.maxDistance = 1350.0;
 
-    this.focusPos = vec3(-14, -3, -8);
+    this.focusPos = vec3(-6, -2, -4);
     this.worldEye = vec3(60, 60, 110);
     this.basis = new Float32Array(9);
     this.viewMat = new Float32Array(16);

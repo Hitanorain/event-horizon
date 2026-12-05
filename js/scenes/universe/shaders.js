@@ -111,34 +111,102 @@ void main() {
   float seed = vFlow.y;
   float type = vFlow.z;
 
-  if (type > 1.5) {
-    // Translucent 3D Dark Matter Cosmic Web Filament Strands
-    float pulse = 0.72 + 0.28 * sin(uTime * 0.45 + seed + u * 3.14159);
-    vec3 col = vec3(0.32, 0.36, 0.92) * 0.19 * pulse * uStrength;
+  if (type > 2.5) {
+    // External Diverging Supercluster Flows OUTSIDE Laniakea Watershed (Cool Sapphire-Blue!)
+    float head = fract(uTime * 0.22 + seed * 0.073);
+    float distToPulse = fract(head - u);
+    float pulse = exp(-distToPulse * 6.5) * 0.75;
+    float fade = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.84, u);
+    vec3 col = vec3(0.26, 0.48, 0.96) * (0.22 + pulse * 0.55) * fade * uStrength * 0.55;
     fragColor = vec4(col, 1.0);
     return;
   }
 
-  // Laniakea Gravitational Watershed Streamlines flowing continuously toward the Great Attractor (u: 0 -> 1)!
-  float head = fract(uTime * 0.26 + seed * 0.073);
+  if (type > 1.5) {
+    // Translucent 3D Dark Matter Cosmic Web Filament Strands (Outer Observable Universe)
+    float pulse = 0.72 + 0.28 * sin(uTime * 0.45 + seed + u * 3.14159);
+    vec3 col = vec3(0.28, 0.34, 0.88) * 0.15 * pulse * uStrength;
+    fragColor = vec4(col, 1.0);
+    return;
+  }
+
+  // Inside Laniakea Watershed: Iconic Nature-2014 Silky Warm Gold & Incandescent Cream-White Braided Rivers!
+  float head = fract(uTime * 0.20 + seed * 0.073);
   float distToPulse = fract(head - u);
-  // Crisp comet-like glowing pulse streaming along each tributary curve
-  float pulse = exp(-distToPulse * 7.5) * 1.45;
-  float baseLine = 0.22 + 0.32 * smoothstep(0.0, 0.85, u);
-  float endFade = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.94, u);
+  float pulse = exp(-distToPulse * 7.5) * 0.85;
+  float baseLine = 0.18 + 0.28 * smoothstep(0.0, 0.75, u);
+  float endFade = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.96, u);
 
   vec3 col;
   if (type > 0.5) {
-    // Highlighted Milky Way & Virgo tributary streams (luminous cyan-gold!)
-    col = mix(vec3(0.32, 0.86, 1.35), vec3(1.55, 1.15, 0.52), smoothstep(0.35, 0.95, u));
-    col *= (baseLine * 1.6 + pulse * 1.45);
+    // Highlighted Milky Way -> Virgo -> Centaurus -> Great Attractor luminous white-gold trunk!
+    col = mix(vec3(1.15, 0.88, 0.45), vec3(1.55, 1.38, 0.96), smoothstep(0.15, 0.85, u));
+    col *= (baseLine * 1.35 + pulse * 0.95);
   } else {
-    // Laniakea tributary filaments (Nature 2014 ice-blue -> golden convergence at Great Attractor)
-    col = mix(vec3(0.28, 0.58, 1.18), vec3(1.25, 0.84, 0.44), pow(u, 1.8));
-    col *= (baseLine + pulse * 0.95);
+    // Delicate golden-amber Laniakea feather tributaries brightening into pale gold where they braid!
+    col = mix(vec3(0.95, 0.62, 0.18), vec3(1.32, 1.04, 0.56), pow(u, 1.25));
+    col *= (baseLine + pulse * 0.65);
   }
 
-  fragColor = vec4(col * endFade * uStrength * 0.58, 1.0);
+  fragColor = vec4(col * endFade * uStrength * 0.36, 1.0);
+}
+`;
+
+// =============================================================================
+// 2b. Soft Translucent Warm Amber-Gold Laniakea Watershed Envelope & Red Milky Way Dot
+// =============================================================================
+export const LANIAKEA_ENVELOPE_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vLocalDir;
+in vec3 vWorldPos;
+in vec3 vWorldNorm;
+out vec4 fragColor;
+
+uniform vec3 uCamPos;
+uniform float uOpacity;
+
+void main() {
+  if (uOpacity <= 0.005) discard;
+
+  vec3 N = normalize(vWorldNorm);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  float ndv = abs(dot(N, V));
+
+  // Soft volumetric amber-gold gravitational watershed boundary (brightest inside, gentle smooth edge fade)
+  float body = pow(ndv, 0.75);
+  float rimSoft = smoothstep(0.0, 0.42, ndv);
+  vec3 gold = mix(vec3(0.42, 0.24, 0.04), vec3(0.72, 0.48, 0.10), body);
+
+  float alpha = clamp(rimSoft * (0.14 + 0.14 * body) * uOpacity, 0.0, 0.34);
+  fragColor = vec4(gold, alpha);
+}
+`;
+
+export const RED_DOT_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform float uTime;
+
+void main() {
+  float r = length(vUv);
+  if (r > 1.0) discard;
+
+  // Iconic Nature-2014 Milky Way crimson-red marker dot with crisp luminous white ring!
+  float coreRed = smoothstep(0.46, 0.34, r);
+  float whiteRing = smoothstep(0.62, 0.48, r) * smoothstep(0.32, 0.44, r);
+  float pulse = 0.5 + 0.5 * sin(uTime * 2.8);
+  float dRing = (r - (0.64 + 0.24 * fract(uTime * 0.42))) / 0.04;
+  float outerPulse = exp(-(dRing * dRing)) * (1.0 - fract(uTime * 0.42)) * 0.55;
+
+  vec3 col = vec3(1.85, 0.12, 0.08) * coreRed
+           + vec3(1.5, 1.48, 1.42) * (whiteRing * (0.85 + 0.2 * pulse) + outerPulse);
+  float alpha = clamp(coreRed + whiteRing + outerPulse, 0.0, 1.0);
+  if (alpha < 0.01) discard;
+  fragColor = vec4(col, alpha);
 }
 `;
 

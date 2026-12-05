@@ -320,6 +320,17 @@ body.cinema-mode .restore-hud-btn:hover {
   box-shadow: 0 0 8px #ffd166;
 }
 
+.galaxy-label.is-red-home {
+  border-color: rgba(255, 88, 88, 0.65);
+  background: rgba(34, 10, 14, 0.72);
+  color: #ffe8e8;
+}
+
+.galaxy-label.is-red-home .solar-label-dot {
+  background: #ff3b30;
+  box-shadow: 0 0 8px #ff3b30;
+}
+
 .galaxy-label.is-gold-node {
   border-color: rgba(246, 179, 82, 0.55);
   color: #ffe7bd;

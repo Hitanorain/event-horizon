@@ -7,10 +7,10 @@ export class UniverseCamera {
     this.canvas = canvas;
     this.active = false;
 
-    // Open directly on the breathtaking Laniakea Supercluster gravitational watershed!
-    this.distance = 142.0;
-    this.theta = 0.65;
-    this.phi = 1.08;
+    // Open directly on the breathtaking Nature-2014 Laniakea Supercluster gravitational watershed!
+    this.distance = 128.0;
+    this.theta = 0.18;
+    this.phi = 1.32;
     this.fov = 48;
 
     this.targetDistance = this.distance;
@@ -20,7 +20,7 @@ export class UniverseCamera {
     this.minDistance = 4.0;
     this.maxDistance = 1350.0;
 
-    this.focusPos = vec3(-14, -3, -8);
+    this.focusPos = vec3(-6, -2, -4);
     this.worldEye = vec3(60, 60, 110);
     this.basis = new Float32Array(9);
     this.viewMat = new Float32Array(16);
