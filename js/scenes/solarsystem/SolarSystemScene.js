@@ -50,19 +50,24 @@ const QUALITY_SCALE = {
 };
 
 export class SolarSystemScene {
-  constructor(gl, canvas, postProcessor, onFocusChange) {
+  constructor(gl, canvas, postProcessor, onFocusChange, onScaleWarp = null) {
     this.id = 'solarsystem';
     this.gl = gl;
     this.canvas = canvas;
     this.post = postProcessor;
     this.onFocusChange = onFocusChange;
+    this.onScaleWarp = onScaleWarp;
 
     this.state = { ...SOLAR_DEFAULT_STATE };
     this.simTime = 18.0; // Start with pleasing planetary spread across the ecliptic
     this.focusedId = 'sun';
     this.isSurfaceView = false;
 
-    this.camera = new SolarSystemCamera(canvas, (cx, cy) => this._handleCanvasPick(cx, cy));
+    this.camera = new SolarSystemCamera(
+      canvas,
+      (cx, cy) => this._handleCanvasPick(cx, cy),
+      (dir) => { if (this.onScaleWarp) this.onScaleWarp('solarsystem', dir, this.focusedId); }
+    );
 
     // Pre-allocated body world positions and angles
     this.bodyPos = {};

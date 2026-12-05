@@ -24,6 +24,17 @@ export const COSMIC_ATLAS = [
     summary: '太阳、八大行星、主要卫星与主小行星带实时轨道演进，放大任意天体可深入近轨表面程序化模拟。',
   },
   {
+    id: 'constellations',
+    name: '星座星图',
+    enName: 'CONSTELLATIONS',
+    badge: 'J2000 · 3D STAR DEPTH',
+    category: '实测天球与星图百科',
+    status: 'active',
+    icon: '☆',
+    accent: '#f7c96e',
+    summary: '基于真实 J2000 天球坐标收录 16 座经典星座（猎户、北斗、北极星、天狼星、夏季大三角、黄道与南十字），支持一键展开恒星真实光年 3D 景深。',
+  },
+  {
     id: 'galaxy',
     name: '银河系',
     enName: 'MILKY WAY',

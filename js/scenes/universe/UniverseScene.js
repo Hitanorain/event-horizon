@@ -36,17 +36,20 @@ const QUALITY_SCALE = {
 };
 
 export class UniverseScene {
-  constructor(gl, canvas, postProcessor, onStopChange) {
+  constructor(gl, canvas, postProcessor, onStopChange, onScaleWarp = null) {
     this.id = 'universe';
     this.gl = gl;
     this.canvas = canvas;
     this.post = postProcessor;
     this.onStopChange = onStopChange;
+    this.onScaleWarp = onScaleWarp;
 
     this.state = { ...UNIVERSE_DEFAULT_STATE };
     this.simTime = 0;
     this.focusedId = 'laniakea';
-    this.camera = new UniverseCamera(canvas);
+    this.camera = new UniverseCamera(canvas, (dir) => {
+      if (this.onScaleWarp) this.onScaleWarp('universe', dir, this.focusedId);
+    });
 
     this._initGL();
     this._createLabelsDOM();
@@ -322,21 +325,7 @@ export class UniverseScene {
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 
-    // Iconic Nature-2014 Crimson Red Dot with White Ring pinpointing our Milky Way inside Laniakea!
-    if (this.state.showLabels && this.camera.distance > 22 && this.camera.distance < 340) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(this.programs.redDot);
-      const ru = this.uniforms.redDot;
-      gl.uniformMatrix4fv(ru.uViewProj, false, vp);
-      gl.uniform3f(ru.uCamRight, basis[0], basis[1], basis[2]);
-      gl.uniform3f(ru.uCamUp, basis[3], basis[4], basis[5]);
-      gl.uniform3f(ru.uWorldPos, 24.0, -5.0, 9.0);
-      gl.uniform1f(ru.uSize, Math.max(1.5, this.camera.distance * 0.022));
-      gl.uniform1f(ru.uTime, realTime);
-      gl.bindVertexArray(this.beaconVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
+    // Milky Way position is indicated cleanly via its floating text label (no oversized circle overlay)
 
     // -------------------------------------------------------------------------
     // 5. Translucent Planck Satellite CMB Primordial Horizon Sphere (R = 465)

@@ -20,11 +20,16 @@ export class OrbitCamera {
     this.maxDistance = 88.0;
 
     this.isDragging = false;
+    this.dragMode = 'orbit'; // 'orbit' | 'pan'
     this.lastX = 0;
     this.lastY = 0;
     this.pinchDist = 0;
     this.userInteracting = false;
     this.keys = new Set();
+
+    // Smooth camera pan offset (middle-mouse drag or Shift+Left drag)
+    this.panOffset = new Float32Array(3);
+    this.targetPanOffset = new Float32Array(3);
 
     this._pos = new Float32Array(3);
     this._basis = new Float32Array(9);
@@ -38,6 +43,7 @@ export class OrbitCamera {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
   }
 
   attach() {
@@ -45,6 +51,7 @@ export class OrbitCamera {
     this.active = true;
     const el = this.canvas;
     el.addEventListener('pointerdown', this._onPointerDown);
+    el.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
@@ -64,6 +71,7 @@ export class OrbitCamera {
     this.keys.clear();
     const el = this.canvas;
     el.removeEventListener('pointerdown', this._onPointerDown);
+    el.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -76,8 +84,10 @@ export class OrbitCamera {
   }
 
   _onPointerDown(e) {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
     this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
     this.userInteracting = true;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
@@ -91,8 +101,25 @@ export class OrbitCamera {
     this.lastX = e.clientX;
     this.lastY = e.clientY;
 
-    this.targetTheta -= dx * 0.0055;
-    this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0055));
+    if (this.dragMode === 'pan') {
+      const panScale = this.distance * 0.0014;
+      const b = this._basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * panScale;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * panScale;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * panScale;
+      // Keep pan bounded so black hole stays reachable
+      const maxPan = this.distance * 0.75;
+      const pLen = Math.hypot(this.targetPanOffset[0], this.targetPanOffset[1], this.targetPanOffset[2]);
+      if (pLen > maxPan) {
+        const s = maxPan / pLen;
+        this.targetPanOffset[0] *= s;
+        this.targetPanOffset[1] *= s;
+        this.targetPanOffset[2] *= s;
+      }
+    } else {
+      this.targetTheta -= dx * 0.0055;
+      this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0055));
+    }
   }
 
   _onPointerUp() {
@@ -140,12 +167,14 @@ export class OrbitCamera {
     if (distance !== undefined) this.targetDistance = distance;
     if (phi !== undefined) this.targetPhi = phi;
     if (fov !== undefined) this.targetFov = fov;
+    this.targetPanOffset.fill(0);
   }
 
   reset(state) {
     this.targetDistance = state.camDistance ?? 33.5;
     this.targetPhi = state.camPhi ?? 1.43;
     this.targetFov = state.camFov ?? 46;
+    this.targetPanOffset.fill(0);
   }
 
   update(dt, state) {
@@ -178,6 +207,9 @@ export class OrbitCamera {
     this.theta += (this.targetTheta - this.theta) * damp;
     this.phi += (this.targetPhi - this.phi) * damp;
     this.fov += (this.targetFov - this.fov) * damp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * damp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * damp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * damp;
   }
 
   getCameraData() {
@@ -186,18 +218,18 @@ export class OrbitCamera {
     const sinTheta = Math.sin(this.theta);
     const cosTheta = Math.cos(this.theta);
 
-    const px = this.distance * sinPhi * sinTheta;
-    const py = this.distance * cosPhi;
-    const pz = this.distance * sinPhi * cosTheta;
+    const ox = this.distance * sinPhi * sinTheta;
+    const oy = this.distance * cosPhi;
+    const oz = this.distance * sinPhi * cosTheta;
 
-    this._pos[0] = px;
-    this._pos[1] = py;
-    this._pos[2] = pz;
+    this._pos[0] = ox + this.panOffset[0];
+    this._pos[1] = oy + this.panOffset[1];
+    this._pos[2] = oz + this.panOffset[2];
 
-    const invLen = 1.0 / Math.max(Math.hypot(px, py, pz), 1e-5);
-    const fx = -px * invLen;
-    const fy = -py * invLen;
-    const fz = -pz * invLen;
+    const invLen = 1.0 / Math.max(Math.hypot(ox, oy, oz), 1e-5);
+    const fx = -ox * invLen;
+    const fy = -oy * invLen;
+    const fz = -oz * invLen;
 
     let rx = -fz;
     let ry = 0.0;

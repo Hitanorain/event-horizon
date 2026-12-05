@@ -104,19 +104,22 @@ body.cinema-mode .restore-hud-btn:hover {
   background: rgba(15, 20, 32, 0.85);
 }
 
-/* Top-Left Brand Header + Scene Switcher */
+/* Top-Left Brand Header + Scene Switcher (clean stacked rows — never touches right drawer!) */
 .hud-header {
   position: fixed;
-  top: 16px;
+  top: 14px;
   left: 20px;
   z-index: 14;
-  padding: 7px 12px 8px;
+  padding: 8px 12px 8px;
   border-radius: 12px;
-  background: rgba(8, 12, 22, 0.52);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 12, 22, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .brand-row {
@@ -157,14 +160,16 @@ body.cinema-mode .restore-hud-btn:hover {
 .scene-switcher {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-left: 6px;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 0;
   padding: 3px;
   border-radius: 999px;
   background: rgba(10, 14, 24, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(14px);
   pointer-events: auto;
+  width: fit-content;
 }
 
 .scene-pill {
@@ -206,9 +211,9 @@ body.cinema-mode .restore-hud-btn:hover {
 }
 
 .preset-subtitle {
-  margin-top: 6px;
-  padding-left: 18px;
-  font-size: 12px;
+  margin-top: 0;
+  padding-left: 2px;
+  font-size: 11.5px;
   color: var(--text-dim);
   letter-spacing: 0.03em;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9);
@@ -217,7 +222,7 @@ body.cinema-mode .restore-hud-btn:hover {
 /* Top-Left Telemetry Strip */
 .telemetry-bar {
   position: fixed;
-  top: 88px;
+  top: 118px;
   left: 20px;
   z-index: 12;
   display: flex;
@@ -362,6 +367,46 @@ body.cinema-mode .restore-hud-btn:hover {
 
 .galaxy-label.is-void-node .solar-label-dot {
   background: #8b76d6;
+}
+
+/* Bright Star Name Tag (Constellations Planetarium) */
+.const-star-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: rgba(255, 232, 184, 0.92);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Seamless Scroll-Zoom Scale Transition Toast (centered cleanly above bottom dock — zero header overlap!) */
+.scale-warp-toast {
+  position: fixed;
+  bottom: 78px;
+  left: 50%;
+  transform: translate(-50%, 10px);
+  z-index: 45;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(12, 18, 32, 0.88);
+  border: 1px solid rgba(125, 166, 255, 0.52);
+  backdrop-filter: blur(16px);
+  color: #e8f1ff;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scale-warp-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
 }
 
 /* Solar System Planetary Surface Inspection Card (Bottom-Left) */
@@ -1149,10 +1194,14 @@ body.cinema-mode .moon-dock {
   <!-- Fullscreen Shared WebGL2 Canvas -->
   <canvas id="gl-canvas"></canvas>
 
-  <!-- Interactive 3D Labels Overlays (Solar System, Milky Way & Observable Universe Scenes) -->
+  <!-- Interactive 3D Labels Overlays (Solar System, Constellations, Milky Way & Observable Universe Scenes) -->
   <div id="solar-labels-layer" class="solar-labels-layer hud-element" style="display: none;"></div>
+  <div id="constellations-labels-layer" class="solar-labels-layer hud-element" style="display: none;"></div>
   <div id="galaxy-labels-layer" class="solar-labels-layer hud-element" style="display: none;"></div>
   <div id="universe-labels-layer" class="solar-labels-layer hud-element" style="display: none;"></div>
+
+  <!-- Seamless Scroll-Zoom Scale Transition Toast -->
+  <div id="scale-warp-toast" class="scale-warp-toast" aria-live="polite"></div>
 
   <!-- WebGL2 Error Fallback -->
   <div id="error-overlay" class="error-overlay" style="display: none;"></div>
@@ -1168,8 +1217,8 @@ body.cinema-mode .moon-dock {
       <span class="brand-dot"></span>
       <h1 id="brand-title">EVENT HORIZON</h1>
       <span id="brand-badge" class="badge-gr">KERR · GR RAYTRACING</span>
-      <nav id="scene-switcher" class="scene-switcher" aria-label="天体场景切换"></nav>
     </div>
+    <nav id="scene-switcher" class="scene-switcher" aria-label="天体场景切换"></nav>
     <p id="preset-subtitle" class="preset-subtitle">Interstellar · 极速旋转超大质量黑洞</p>
   </header>
 
@@ -1261,6 +1310,7 @@ __modules["js/main.js"] = function(exports, __require) {
 const { HDRPostProcessor } = __require("js/postprocess.js");
 const { BlackHoleScene } = __require("js/scenes/blackhole/BlackHoleScene.js");
 const { SolarSystemScene } = __require("js/scenes/solarsystem/SolarSystemScene.js");
+const { ConstellationsScene } = __require("js/scenes/constellations/ConstellationsScene.js");
 const { GalaxyScene } = __require("js/scenes/galaxy/GalaxyScene.js");
 const { UniverseScene } = __require("js/scenes/universe/UniverseScene.js");
 const { CosmicAudio } = __require("js/audio.js");
@@ -1287,6 +1337,65 @@ function boot() {
     return;
   }
 
+  let lastScaleWarpMs = 0;
+  let ui = null;
+  let activeSceneId = 'blackhole';
+  let activeScene = null;
+
+  function switchScene(sceneId) {
+    if (!scenes[sceneId] || sceneId === activeSceneId) return;
+    activeScene.unmount();
+    activeSceneId = sceneId;
+    activeScene = scenes[sceneId];
+    activeScene.mount();
+    ui.bindScene(sceneId, activeScene);
+  }
+
+  // Seamless scroll-zoom cosmic scale transitions:
+  // Solar System <-> Milky Way <-> Observable Universe (plus Milky Way Core Sgr A* -> Black Hole!)
+  function handleScaleWarp(fromScene, dir, focusedId) {
+    const now = performance.now();
+    if (now - lastScaleWarpMs < 1300) return; // Cooldown prevents trackpad double-jumps
+    lastScaleWarpMs = now;
+
+    if (fromScene === 'solarsystem' && dir === 'out') {
+      switchScene('galaxy');
+      scenes.galaxy.focusLandmark('solar');
+      scenes.galaxy.camera.distance = 18;
+      scenes.galaxy.camera.targetDistance = 26;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 太阳系 → 银河系（猎户支臂）');
+    } else if (fromScene === 'constellations' && dir === 'out') {
+      switchScene('galaxy');
+      scenes.galaxy.focusLandmark('solar');
+      scenes.galaxy.camera.distance = 20;
+      scenes.galaxy.camera.targetDistance = 42;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 天球星座 → 银河系');
+    } else if (fromScene === 'galaxy' && dir === 'out') {
+      switchScene('universe');
+      scenes.universe.focusStop('localgroup');
+      scenes.universe.camera.distance = 16;
+      scenes.universe.camera.targetDistance = 30;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 银河系 → 可观测宇宙（本星系群）');
+    } else if (fromScene === 'galaxy' && dir === 'in') {
+      if (focusedId === 'core') {
+        switchScene('blackhole');
+        ui.showScaleToast('✦ 深入银心人马座 A* → 黑洞事件视界');
+      } else {
+        switchScene('solarsystem');
+        scenes.solarsystem.focusBody('sun', false);
+        scenes.solarsystem.camera.distance = 360;
+        scenes.solarsystem.camera.targetDistance = 210;
+        ui.showScaleToast('✦ 跨尺度缩放跃迁 · 银河系 → 太阳系');
+      }
+    } else if (fromScene === 'universe' && dir === 'in') {
+      switchScene('galaxy');
+      scenes.galaxy.focusLandmark('overview');
+      scenes.galaxy.camera.distance = 175;
+      scenes.galaxy.camera.targetDistance = 112;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 可观测宇宙 → 银河系');
+    }
+  }
+
   let post;
   let scenes;
   try {
@@ -1297,17 +1406,22 @@ function boot() {
         if (ui && activeSceneId === 'solarsystem') {
           ui.updateSolarFocusUI(scenes.solarsystem.getFocusedBodyInfo());
         }
-      }),
+      }, handleScaleWarp),
+      constellations: new ConstellationsScene(gl, canvas, post, (c) => {
+        if (ui && activeSceneId === 'constellations') {
+          ui.updateConstellationUI(c, scenes.constellations.state.starDepth);
+        }
+      }, handleScaleWarp),
       galaxy: new GalaxyScene(gl, canvas, post, (lm) => {
         if (ui && activeSceneId === 'galaxy') {
           ui.updateGalaxyLandmarkUI(lm);
         }
-      }),
+      }, handleScaleWarp),
       universe: new UniverseScene(gl, canvas, post, (st) => {
         if (ui && activeSceneId === 'universe') {
           ui.updateUniverseStopUI(st);
         }
-      }),
+      }, handleScaleWarp),
     };
   } catch (err) {
     console.error(err);
@@ -1319,17 +1433,12 @@ function boot() {
   }
 
   const audio = new CosmicAudio();
-  let activeSceneId = 'blackhole';
-  let activeScene = scenes[activeSceneId];
+  activeSceneId = 'blackhole';
+  activeScene = scenes[activeSceneId];
 
-  const ui = new UIController({
+  ui = new UIController({
     onSwitchScene(sceneId) {
-      if (!scenes[sceneId] || sceneId === activeSceneId) return;
-      activeScene.unmount();
-      activeSceneId = sceneId;
-      activeScene = scenes[sceneId];
-      activeScene.mount();
-      ui.bindScene(sceneId, activeScene);
+      switchScene(sceneId);
     },
 
     onSelectBlackHolePreset(presetId) {
@@ -1347,6 +1456,11 @@ function boot() {
       s.focusBody(bodyId, skim);
     },
 
+    onSelectConstellation(constId) {
+      if (activeSceneId !== 'constellations') return;
+      scenes.constellations.selectConstellation(constId);
+    },
+
     onFocusGalaxyLandmark(landmarkId) {
       if (activeSceneId !== 'galaxy') return;
       scenes.galaxy.focusLandmark(landmarkId);
@@ -1357,9 +1471,14 @@ function boot() {
       scenes.universe.focusStop(stopId);
     },
 
-    onParamChange() {
+    onParamChange(key) {
       if (activeSceneId === 'blackhole') {
         scenes.blackhole.cancelTween();
+      } else if (activeSceneId === 'constellations' && key === 'starDepth') {
+        ui.updateConstellationUI(
+          scenes.constellations.getSelectedConstellation(),
+          scenes.constellations.state.starDepth
+        );
       }
     },
 
@@ -1373,12 +1492,23 @@ function boot() {
         ui.syncFromState();
       } else if (action === 'solarOverview') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSystemOverview();
+        else if (activeSceneId === 'constellations') switchScene('galaxy');
         else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('overview');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('cosmicweb');
       } else if (action === 'surfaceSkim') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSurfaceInspection();
-        else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
+        else if (activeSceneId === 'constellations') {
+          const cs = scenes.constellations;
+          cs.state.starDepth = cs.state.starDepth > 0.1 ? 0.0 : 1.0;
+          ui.syncFromState();
+          ui.updateConstellationUI(cs.getSelectedConstellation(), cs.state.starDepth);
+        } else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('localgroup');
+      } else if (action === 'toggle3dDepth' && activeSceneId === 'constellations') {
+        const cs = scenes.constellations;
+        cs.state.starDepth = cs.state.starDepth > 0.1 ? 0.0 : 1.0;
+        ui.syncFromState();
+        ui.updateConstellationUI(cs.getSelectedConstellation(), cs.state.starDepth);
       } else if (action === 'galaxySolar' && activeSceneId === 'galaxy') {
         scenes.galaxy.focusLandmark('solar');
       } else if (action === 'uniLaniakea' && activeSceneId === 'universe') {
@@ -3326,11 +3456,16 @@ class OrbitCamera {
     this.maxDistance = 88.0;
 
     this.isDragging = false;
+    this.dragMode = 'orbit'; // 'orbit' | 'pan'
     this.lastX = 0;
     this.lastY = 0;
     this.pinchDist = 0;
     this.userInteracting = false;
     this.keys = new Set();
+
+    // Smooth camera pan offset (middle-mouse drag or Shift+Left drag)
+    this.panOffset = new Float32Array(3);
+    this.targetPanOffset = new Float32Array(3);
 
     this._pos = new Float32Array(3);
     this._basis = new Float32Array(9);
@@ -3344,6 +3479,7 @@ class OrbitCamera {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
   }
 
   attach() {
@@ -3351,6 +3487,7 @@ class OrbitCamera {
     this.active = true;
     const el = this.canvas;
     el.addEventListener('pointerdown', this._onPointerDown);
+    el.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
@@ -3370,6 +3507,7 @@ class OrbitCamera {
     this.keys.clear();
     const el = this.canvas;
     el.removeEventListener('pointerdown', this._onPointerDown);
+    el.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -3382,8 +3520,10 @@ class OrbitCamera {
   }
 
   _onPointerDown(e) {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
     this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
     this.userInteracting = true;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
@@ -3397,8 +3537,25 @@ class OrbitCamera {
     this.lastX = e.clientX;
     this.lastY = e.clientY;
 
-    this.targetTheta -= dx * 0.0055;
-    this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0055));
+    if (this.dragMode === 'pan') {
+      const panScale = this.distance * 0.0014;
+      const b = this._basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * panScale;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * panScale;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * panScale;
+      // Keep pan bounded so black hole stays reachable
+      const maxPan = this.distance * 0.75;
+      const pLen = Math.hypot(this.targetPanOffset[0], this.targetPanOffset[1], this.targetPanOffset[2]);
+      if (pLen > maxPan) {
+        const s = maxPan / pLen;
+        this.targetPanOffset[0] *= s;
+        this.targetPanOffset[1] *= s;
+        this.targetPanOffset[2] *= s;
+      }
+    } else {
+      this.targetTheta -= dx * 0.0055;
+      this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0055));
+    }
   }
 
   _onPointerUp() {
@@ -3446,12 +3603,14 @@ class OrbitCamera {
     if (distance !== undefined) this.targetDistance = distance;
     if (phi !== undefined) this.targetPhi = phi;
     if (fov !== undefined) this.targetFov = fov;
+    this.targetPanOffset.fill(0);
   }
 
   reset(state) {
     this.targetDistance = state.camDistance ?? 33.5;
     this.targetPhi = state.camPhi ?? 1.43;
     this.targetFov = state.camFov ?? 46;
+    this.targetPanOffset.fill(0);
   }
 
   update(dt, state) {
@@ -3484,6 +3643,9 @@ class OrbitCamera {
     this.theta += (this.targetTheta - this.theta) * damp;
     this.phi += (this.targetPhi - this.phi) * damp;
     this.fov += (this.targetFov - this.fov) * damp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * damp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * damp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * damp;
   }
 
   getCameraData() {
@@ -3492,18 +3654,18 @@ class OrbitCamera {
     const sinTheta = Math.sin(this.theta);
     const cosTheta = Math.cos(this.theta);
 
-    const px = this.distance * sinPhi * sinTheta;
-    const py = this.distance * cosPhi;
-    const pz = this.distance * sinPhi * cosTheta;
+    const ox = this.distance * sinPhi * sinTheta;
+    const oy = this.distance * cosPhi;
+    const oz = this.distance * sinPhi * cosTheta;
 
-    this._pos[0] = px;
-    this._pos[1] = py;
-    this._pos[2] = pz;
+    this._pos[0] = ox + this.panOffset[0];
+    this._pos[1] = oy + this.panOffset[1];
+    this._pos[2] = oz + this.panOffset[2];
 
-    const invLen = 1.0 / Math.max(Math.hypot(px, py, pz), 1e-5);
-    const fx = -px * invLen;
-    const fy = -py * invLen;
-    const fz = -pz * invLen;
+    const invLen = 1.0 / Math.max(Math.hypot(ox, oy, oz), 1e-5);
+    const fx = -ox * invLen;
+    const fy = -oy * invLen;
+    const fz = -oz * invLen;
 
     let rx = -fz;
     let ry = 0.0;
@@ -3562,19 +3724,24 @@ const QUALITY_SCALE = {
 };
 
 class SolarSystemScene {
-  constructor(gl, canvas, postProcessor, onFocusChange) {
+  constructor(gl, canvas, postProcessor, onFocusChange, onScaleWarp = null) {
     this.id = 'solarsystem';
     this.gl = gl;
     this.canvas = canvas;
     this.post = postProcessor;
     this.onFocusChange = onFocusChange;
+    this.onScaleWarp = onScaleWarp;
 
     this.state = { ...SOLAR_DEFAULT_STATE };
     this.simTime = 18.0; // Start with pleasing planetary spread across the ecliptic
     this.focusedId = 'sun';
     this.isSurfaceView = false;
 
-    this.camera = new SolarSystemCamera(canvas, (cx, cy) => this._handleCanvasPick(cx, cy));
+    this.camera = new SolarSystemCamera(
+      canvas,
+      (cx, cy) => this._handleCanvasPick(cx, cy),
+      (dir) => { if (this.onScaleWarp) this.onScaleWarp('solarsystem', dir, this.focusedId); }
+    );
 
     // Pre-allocated body world positions and angles
     this.bodyPos = {};
@@ -6642,9 +6809,10 @@ __modules["js/scenes/solarsystem/SolarSystemCamera.js"] = function(exports, __re
 const { vec3, v3Sub, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply } = __require("js/math.js");
 
 class SolarSystemCamera {
-  constructor(canvas, onClickPick) {
+  constructor(canvas, onClickPick, onScaleBoundary = null) {
     this.canvas = canvas;
     this.onClickPick = onClickPick;
+    this.onScaleBoundary = onScaleBoundary;
     this.active = false;
 
     this.distance = 178.0;
@@ -6669,12 +6837,18 @@ class SolarSystemCamera {
     this.relViewProj = new Float32Array(16); // Camera-centered ViewProj (eye at 0,0,0)
 
     this.isDragging = false;
+    this.dragMode = 'orbit'; // 'orbit' | 'pan'
     this.dragDist = 0;
     this.lastX = 0;
     this.lastY = 0;
     this.pinchDist = 0;
     this.userInteracting = false;
     this.keys = new Set();
+
+    // Smooth camera pan offset (middle-mouse drag or Shift+Left drag)
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+    this.boundaryAccum = 0;
 
     this._onPointerDown = this._onPointerDown.bind(this);
     this._onPointerMove = this._onPointerMove.bind(this);
@@ -6685,6 +6859,7 @@ class SolarSystemCamera {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
   }
 
   attach() {
@@ -6692,6 +6867,7 @@ class SolarSystemCamera {
     this.active = true;
     const el = this.canvas;
     el.addEventListener('pointerdown', this._onPointerDown);
+    el.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
@@ -6708,9 +6884,11 @@ class SolarSystemCamera {
     this.active = false;
     this.isDragging = false;
     this.userInteracting = false;
+    this.boundaryAccum = 0;
     this.keys.clear();
     const el = this.canvas;
     el.removeEventListener('pointerdown', this._onPointerDown);
+    el.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -6723,8 +6901,10 @@ class SolarSystemCamera {
   }
 
   _onPointerDown(e) {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
     this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
     this.userInteracting = true;
     this.dragDist = 0;
     this.lastX = e.clientX;
@@ -6740,12 +6920,20 @@ class SolarSystemCamera {
     this.lastX = e.clientX;
     this.lastY = e.clientY;
 
-    this.targetTheta -= dx * 0.0052;
-    this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0052));
+    if (this.dragMode === 'pan') {
+      const panScale = this.distance * 0.00145;
+      const b = this.basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * panScale;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * panScale;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * panScale;
+    } else {
+      this.targetTheta -= dx * 0.0052;
+      this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0052));
+    }
   }
 
   _onPointerUp(e) {
-    if (this.isDragging && this.dragDist < 6 && e.type === 'pointerup' && this.onClickPick) {
+    if (this.isDragging && this.dragMode === 'orbit' && this.dragDist < 6 && e.type === 'pointerup' && this.onClickPick) {
       this.onClickPick(e.clientX, e.clientY);
     }
     this.isDragging = false;
@@ -6755,7 +6943,18 @@ class SolarSystemCamera {
   _onWheel(e) {
     e.preventDefault();
     const factor = Math.exp(e.deltaY * 0.00115);
-    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance * factor));
+    const nextDist = this.targetDistance * factor;
+    if (nextDist >= this.maxDistance * 0.985 && e.deltaY > 0 && this.onScaleBoundary) {
+      this.targetDistance = this.maxDistance;
+      this.boundaryAccum += e.deltaY;
+      if (this.boundaryAccum >= 180) {
+        this.boundaryAccum = 0;
+        this.onScaleBoundary('out');
+      }
+      return;
+    }
+    this.boundaryAccum = 0;
+    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, nextDist));
   }
 
   _onTouchStart(e) {
@@ -6790,9 +6989,9 @@ class SolarSystemCamera {
 
   flyToDistance(dist, phi = null, theta = null) {
     this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, dist));
+    this.targetPanOffset.fill(0);
     if (phi !== null) this.targetPhi = phi;
     if (theta !== null) {
-      // Shortest angular path around 2*PI so camera never spins wildly
       let diff = ((theta - this.targetTheta + Math.PI) % (2 * Math.PI)) - Math.PI;
       if (diff < -Math.PI) diff += 2 * Math.PI;
       this.targetTheta += diff;
@@ -6832,11 +7031,15 @@ class SolarSystemCamera {
     this.theta += (this.targetTheta - this.theta) * damp;
     this.phi += (this.targetPhi - this.phi) * damp;
 
-    // Smoothly track moving target planet
+    // Smoothly track moving target planet + middle-mouse pan offset
     const focusDamp = 1.0 - Math.exp(-9.5 * dt);
-    this.focusPos[0] += (targetWorldPos[0] - this.focusPos[0]) * focusDamp;
-    this.focusPos[1] += (targetWorldPos[1] - this.focusPos[1]) * focusDamp;
-    this.focusPos[2] += (targetWorldPos[2] - this.focusPos[2]) * focusDamp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * focusDamp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * focusDamp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * focusDamp;
+
+    this.focusPos[0] += (targetWorldPos[0] + this.panOffset[0] - this.focusPos[0]) * focusDamp;
+    this.focusPos[1] += (targetWorldPos[1] + this.panOffset[1] - this.focusPos[1]) * focusDamp;
+    this.focusPos[2] += (targetWorldPos[2] + this.panOffset[2] - this.focusPos[2]) * focusDamp;
 
     const sinPhi = Math.sin(this.phi);
     const cosPhi = Math.cos(this.phi);
@@ -6903,6 +7106,1224 @@ exports.SolarSystemCamera = SolarSystemCamera;
 
 };
 
+__modules["js/scenes/constellations/ConstellationsScene.js"] = function(exports, __require) {
+// Interactive 3D Real-Sky Constellations Planetarium Scene
+// Supports: Earth Sky-Dome Inspection, True 3D Light-Year Depth Morph,
+// Middle-Mouse Pan, Smooth Focus onto any of 16 Constellations, and Scale Zoom-Out to Milky Way!
+
+const { FULLSCREEN_VERT } = __require("js/shaders/common.js");
+const { createProgram, cacheUniforms } = __require("js/postprocess.js");
+const { vec3, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply, projectPoint } = __require("js/math.js");
+const { CONSTELLATION_DEFAULT_STATE, CONSTELLATIONS, CONSTELLATION_BY_ID } = __require("js/scenes/constellations/data.js");
+const { PLANETARIUM_SKY_FRAG, CONST_STAR_VERT, CONST_STAR_FRAG, CONST_LINE_VERT, CONST_LINE_FRAG } = __require("js/scenes/constellations/shaders.js");
+
+const QUALITY_SCALE = {
+  performance: { scale: 0.72, maxDpr: 1.0 },
+  high:        { scale: 0.95, maxDpr: 1.5 },
+  ultra:       { scale: 1.00, maxDpr: 2.0 },
+};
+
+// Map true light-year distance (8 .. 2600 ly) onto dramatic, inspectable 3D visual radius (26 .. 168)
+function mapLightYears(ly) {
+  return 22.0 + Math.log10(Math.max(ly, 5.0)) * 42.0;
+}
+
+class ConstellationsScene {
+  constructor(gl, canvas, postProcessor, onSelectChange, onScaleWarp = null) {
+    this.id = 'constellations';
+    this.gl = gl;
+    this.canvas = canvas;
+    this.post = postProcessor;
+    this.onSelectChange = onSelectChange;
+    this.onScaleWarp = onScaleWarp;
+
+    this.state = { ...CONSTELLATION_DEFAULT_STATE };
+    this.selectedId = 'orion';
+    this.selectedIdx = 0;
+
+    // Camera stands inside the sky dome looking out when starDepth = 0,
+    // or orbits smoothly outward when user scrolls out / enables 3D Depth!
+    this.lookTheta = 0;
+    this.lookPhi = Math.PI * 0.5;
+    this.targetLookTheta = 0;
+    this.targetLookPhi = Math.PI * 0.5;
+
+    this.fov = 52;
+    this.targetFov = 52;
+    // Orbit pull-back radius (0 = Earth observer at center of sky; >0 = 3D outside observer!)
+    this.orbitDist = 0.0;
+    this.targetOrbitDist = 0.0;
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+
+    this.worldEye = vec3(0, 0, 0);
+    this.basis = new Float32Array(9);
+    this.viewMat = new Float32Array(16);
+    this.projMat = new Float32Array(16);
+    this.viewProj = new Float32Array(16);
+
+    this.active = false;
+    this.isDragging = false;
+    this.dragMode = 'orbit';
+    this.lastX = 0;
+    this.lastY = 0;
+    this.boundaryAccum = 0;
+    this.keys = new Set();
+
+    this._onPointerDown = this._onPointerDown.bind(this);
+    this._onPointerMove = this._onPointerMove.bind(this);
+    this._onPointerUp = this._onPointerUp.bind(this);
+    this._onWheel = this._onWheel.bind(this);
+    this._onKeyDown = this._onKeyDown.bind(this);
+    this._onKeyUp = this._onKeyUp.bind(this);
+    this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
+
+    this._initGL();
+    this._createLabelsDOM();
+    this.selectConstellation('orion', true);
+  }
+
+  _initGL() {
+    const gl = this.gl;
+
+    this.programs = {
+      sky:  createProgram(gl, FULLSCREEN_VERT, PLANETARIUM_SKY_FRAG),
+      star: createProgram(gl, CONST_STAR_VERT, CONST_STAR_FRAG),
+      line: createProgram(gl, CONST_LINE_VERT, CONST_LINE_FRAG),
+    };
+    this.uniforms = {};
+    for (const [k, p] of Object.entries(this.programs)) {
+      this.uniforms[k] = cacheUniforms(gl, p);
+    }
+
+    // Build Constellation Bright Stars VAO & Stick-Figure Lines VAO
+    const starDirs = [];
+    const starInfos = [];
+    const lineDirs = [];
+    const lineMeta = [];
+
+    CONSTELLATIONS.forEach((c, cIdx) => {
+      for (const st of c.stars) {
+        const d = st.dir;
+        const r3d = mapLightYears(st.ly);
+        starDirs.push(d[0], d[1], d[2]);
+        starInfos.push(st.mag, st.temp, r3d, cIdx);
+      }
+      for (const [iA, iB] of c.lines) {
+        const a = c.stars[iA];
+        const b = c.stars[iB];
+        if (!a || !b) continue;
+        lineDirs.push(a.dir[0], a.dir[1], a.dir[2], b.dir[0], b.dir[1], b.dir[2]);
+        lineMeta.push(mapLightYears(a.ly), cIdx, mapLightYears(b.ly), cIdx);
+      }
+    });
+
+    this.starCount = starDirs.length / 3;
+    this.starVao = gl.createVertexArray();
+    gl.bindVertexArray(this.starVao);
+    const sdBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sdBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(starDirs), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const siBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, siBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(starInfos), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+
+    this.lineVertexCount = lineDirs.length / 3;
+    this.lineVao = gl.createVertexArray();
+    gl.bindVertexArray(this.lineVao);
+    const ldBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, ldBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineDirs), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const lmBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, lmBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineMeta), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindVertexArray(null);
+  }
+
+  _createLabelsDOM() {
+    this.labelLayer = document.getElementById('constellations-labels-layer');
+    this.constLabelEls = new Map();
+    this.starLabelEls = [];
+    if (!this.labelLayer) return;
+    this.labelLayer.innerHTML = '';
+
+    CONSTELLATIONS.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.className = 'solar-label galaxy-label';
+      btn.innerHTML = `<span class="solar-label-dot"></span><span class="solar-label-text">${c.name}</span>`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.selectConstellation(c.id);
+      });
+      this.labelLayer.appendChild(btn);
+      this.constLabelEls.set(c.id, btn);
+    });
+
+    // Pool of 10 subtle bright-star name tags for the currently selected constellation
+    for (let i = 0; i < 10; i++) {
+      const span = document.createElement('div');
+      span.className = 'const-star-tag';
+      span.style.display = 'none';
+      this.labelLayer.appendChild(span);
+      this.starLabelEls.push(span);
+    }
+  }
+
+  selectConstellation(id, instant = false) {
+    const idx = CONSTELLATIONS.findIndex((c) => c.id === id);
+    if (idx < 0) return;
+    const c = CONSTELLATIONS[idx];
+    this.selectedId = id;
+    this.selectedIdx = idx;
+    this.targetPanOffset.fill(0);
+
+    // Point camera look direction directly at c.centerDir!
+    const [dx, dy, dz] = c.centerDir;
+    const goalTheta = Math.atan2(dx, dz);
+    const goalPhi = Math.acos(Math.max(-0.98, Math.min(0.98, dy)));
+
+    if (instant) {
+      this.lookTheta = this.targetLookTheta = goalTheta;
+      this.lookPhi = this.targetLookPhi = goalPhi;
+    } else {
+      let diff = ((goalTheta - this.targetLookTheta + Math.PI) % (2 * Math.PI)) - Math.PI;
+      if (diff < -Math.PI) diff += 2 * Math.PI;
+      this.targetLookTheta += diff;
+      this.targetLookPhi = goalPhi;
+    }
+
+    if (this.onSelectChange) this.onSelectChange(c);
+  }
+
+  getSelectedConstellation() {
+    return CONSTELLATION_BY_ID[this.selectedId] || CONSTELLATIONS[0];
+  }
+
+  getConstellations() {
+    return CONSTELLATIONS;
+  }
+
+  mount() {
+    if (!this.active) {
+      this.active = true;
+      const el = this.canvas;
+      el.addEventListener('pointerdown', this._onPointerDown);
+      el.addEventListener('mousedown', this._onMouseDown);
+      window.addEventListener('pointermove', this._onPointerMove);
+      window.addEventListener('pointerup', this._onPointerUp);
+      window.addEventListener('pointercancel', this._onPointerUp);
+      el.addEventListener('wheel', this._onWheel, { passive: false });
+      el.addEventListener('contextmenu', this._onContextMenu);
+      window.addEventListener('keydown', this._onKeyDown);
+      window.addEventListener('keyup', this._onKeyUp);
+    }
+    if (this.labelLayer) {
+      this.labelLayer.style.pointerEvents = 'none';
+      this.labelLayer.style.display = 'block';
+    }
+    this.resize(window.innerWidth, window.innerHeight);
+    if (this.onSelectChange) this.onSelectChange(this.getSelectedConstellation());
+  }
+
+  unmount() {
+    if (this.active) {
+      this.active = false;
+      this.isDragging = false;
+      this.boundaryAccum = 0;
+      this.keys.clear();
+      const el = this.canvas;
+      el.removeEventListener('pointerdown', this._onPointerDown);
+      el.removeEventListener('mousedown', this._onMouseDown);
+      window.removeEventListener('pointermove', this._onPointerMove);
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('pointercancel', this._onPointerUp);
+      el.removeEventListener('wheel', this._onWheel);
+      el.removeEventListener('contextmenu', this._onContextMenu);
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+    }
+    if (this.labelLayer) this.labelLayer.style.display = 'none';
+  }
+
+  _onPointerDown(e) {
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
+    this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    try { this.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+
+  _onPointerMove(e) {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastX;
+    const dy = e.clientY - this.lastY;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+
+    if (this.dragMode === 'pan') {
+      const panScale = Math.max(0.18, (this.orbitDist + 65) * 0.0014);
+      const b = this.basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * panScale;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * panScale;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * panScale;
+    } else {
+      // Looking around the celestial sphere naturally follows drag direction
+      const sens = 0.0038 * (this.fov / 52);
+      this.targetLookTheta += dx * sens;
+      this.targetLookPhi = Math.max(0.06, Math.min(Math.PI - 0.06, this.targetLookPhi - dy * sens));
+    }
+  }
+
+  _onPointerUp() {
+    this.isDragging = false;
+  }
+
+  _onWheel(e) {
+    e.preventDefault();
+    if (this.state.starDepth > 0.05) {
+      // In 3D depth mode, wheel zooms orbital distance out/in across 3D starfield!
+      const next = Math.max(0, Math.min(260, (this.targetOrbitDist + 10) * Math.exp(e.deltaY * 0.0011) - 10));
+      if (next >= 258 && e.deltaY > 0 && this.onScaleWarp) {
+        this.boundaryAccum += e.deltaY;
+        if (this.boundaryAccum > 260) {
+          this.boundaryAccum = 0;
+          this.onScaleWarp('constellations', 'out', this.selectedId);
+        }
+        return;
+      }
+      this.boundaryAccum = 0;
+      this.targetOrbitDist = next;
+    } else {
+      // In Earth Sky-Dome mode, wheel smoothly adjusts telescope FOV (20° zoom-in -> 85° wide sky)!
+      const nextFov = this.targetFov * Math.exp(e.deltaY * 0.0009);
+      if (nextFov > 84 && e.deltaY > 0 && this.onScaleWarp) {
+        this.targetFov = 84;
+        this.boundaryAccum += e.deltaY;
+        if (this.boundaryAccum > 260) {
+          this.boundaryAccum = 0;
+          this.onScaleWarp('constellations', 'out', this.selectedId);
+        }
+        return;
+      }
+      this.boundaryAccum = 0;
+      this.targetFov = Math.max(20, Math.min(84, nextFov));
+    }
+  }
+
+  _onKeyDown(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    this.keys.add(e.code);
+  }
+
+  _onKeyUp(e) {
+    this.keys.delete(e.code);
+  }
+
+  resetCamera() {
+    this.targetFov = 52;
+    this.targetOrbitDist = this.state.starDepth > 0.05 ? 95 : 0;
+    this.targetPanOffset.fill(0);
+    this.selectConstellation(this.selectedId);
+  }
+
+  resize(cssWidth, cssHeight) {
+    const q = QUALITY_SCALE[this.state.quality] || QUALITY_SCALE.high;
+    const dpr = Math.min(window.devicePixelRatio || 1, q.maxDpr);
+    const dispDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dispW = Math.max(2, Math.floor(cssWidth * dispDpr));
+    const dispH = Math.max(2, Math.floor(cssHeight * dispDpr));
+    const renW = Math.max(2, Math.floor(cssWidth * dpr * q.scale));
+    const renH = Math.max(2, Math.floor(cssHeight * dpr * q.scale));
+    this.canvas.width = dispW;
+    this.canvas.height = dispH;
+    this.post.resize(renW, renH, dispW, dispH);
+  }
+
+  update(rawDt, wallDt) {
+    const rotSpd = 0.85 * wallDt;
+    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) this.targetLookTheta += rotSpd;
+    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) this.targetLookTheta -= rotSpd;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) {
+      this.targetLookPhi = Math.max(0.06, this.targetLookPhi - rotSpd * 0.8);
+    }
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) {
+      this.targetLookPhi = Math.min(Math.PI - 0.06, this.targetLookPhi + rotSpd * 0.8);
+    }
+
+    if (this.state.autoOrbit && !this.isDragging) {
+      this.targetLookTheta -= this.state.autoOrbitSpeed * wallDt;
+    }
+
+    // When user drags 3D Depth slider up from 0, gently pull camera slightly off-center so 3D parallax is immediately dramatic!
+    const min3dDist = this.state.starDepth * 78.0;
+    if (this.targetOrbitDist < min3dDist && this.state.starDepth > 0.08) {
+      this.targetOrbitDist = min3dDist;
+    } else if (this.state.starDepth <= 0.02) {
+      this.targetOrbitDist = 0.0;
+    }
+
+    const damp = 1.0 - Math.exp(-7.0 * wallDt);
+    this.lookTheta += (this.targetLookTheta - this.lookTheta) * damp;
+    this.lookPhi += (this.targetLookPhi - this.lookPhi) * damp;
+    this.fov += (this.targetFov - this.fov) * damp;
+    this.orbitDist += (this.targetOrbitDist - this.orbitDist) * damp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * damp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * damp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * damp;
+
+    const sinPhi = Math.sin(this.lookPhi);
+    const cosPhi = Math.cos(this.lookPhi);
+    const sinTheta = Math.sin(this.lookTheta);
+    const cosTheta = Math.cos(this.lookTheta);
+
+    // Look direction vector
+    const lx = sinPhi * sinTheta;
+    const ly = cosPhi;
+    const lz = sinPhi * cosTheta;
+
+    // Eye sits at origin (Earth) when orbitDist = 0, or pulls back along -look + panOffset in 3D Depth mode
+    const focusX = lx * 90 + this.panOffset[0];
+    const focusY = ly * 90 + this.panOffset[1];
+    const focusZ = lz * 90 + this.panOffset[2];
+
+    this.worldEye[0] = -lx * this.orbitDist + this.panOffset[0];
+    this.worldEye[1] = -ly * this.orbitDist + this.panOffset[1];
+    this.worldEye[2] = -lz * this.orbitDist + this.panOffset[2];
+
+    const aspect = this.canvas.width / Math.max(this.canvas.height, 1);
+    mat4Perspective(this.projMat, (this.fov * Math.PI) / 180, aspect, 0.5, 1200.0);
+    mat4LookAt(this.viewMat, this.worldEye, [focusX, focusY, focusZ], [0, 1, 0]);
+    mat4Multiply(this.viewProj, this.projMat, this.viewMat);
+
+    const fwd = v3Normalize(vec3(), [lx, ly, lz]);
+    const right = v3Normalize(vec3(), [-fwd[2], 0, fwd[0]]);
+    if (Math.hypot(right[0], right[1], right[2]) < 1e-4) { right[0] = 1; right[1] = 0; right[2] = 0; }
+    const up = [
+      right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+    this.basis[0] = right[0]; this.basis[1] = right[1]; this.basis[2] = right[2];
+    this.basis[3] = up[0];    this.basis[4] = up[1];    this.basis[5] = up[2];
+    this.basis[6] = fwd[0];   this.basis[7] = fwd[1];   this.basis[8] = fwd[2];
+
+    this._updateLabels();
+  }
+
+  _updateLabels() {
+    if (!this.labelLayer) return;
+    this.labelLayer.style.pointerEvents = 'none';
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const depth = this.state.starDepth;
+
+    for (const c of CONSTELLATIONS) {
+      const el = this.constLabelEls.get(c.id);
+      if (!el) continue;
+      if (!this.state.showLabels) {
+        el.style.display = 'none';
+        continue;
+      }
+      // Compute live centroid with current starDepth
+      let cx = 0, cy = 0, cz = 0;
+      for (const st of c.stars) {
+        const r = 100.0 * (1 - depth) + mapLightYears(st.ly) * depth;
+        cx += st.dir[0] * r;
+        cy += st.dir[1] * r;
+        cz += st.dir[2] * r;
+      }
+      const n = c.stars.length || 1;
+      const proj = projectPoint([cx / n, cy / n + 4.5, cz / n], this.viewProj);
+      if (!proj || proj.x < 0.04 || proj.x > 0.96 || proj.y < 0.08 || proj.y > 0.89) {
+        el.style.display = 'none';
+        continue;
+      }
+      el.style.display = 'flex';
+      el.style.transform = `translate3d(${(proj.x * w).toFixed(1)}px, ${(proj.y * h).toFixed(1)}px, 0) translate(-50%, -100%)`;
+      el.classList.toggle('is-focused', c.id === this.selectedId);
+      el.classList.toggle('is-gold-node', c.id === this.selectedId);
+    }
+
+    // Named bright stars on the currently selected constellation (with simple overlap avoidance!)
+    const sel = this.getSelectedConstellation();
+    const placed = [];
+    this.starLabelEls.forEach((el, idx) => {
+      if (!this.state.showStarNames || !sel || idx >= sel.stars.length) {
+        el.style.display = 'none';
+        return;
+      }
+      const st = sel.stars[idx];
+      const r = 100.0 * (1 - depth) + mapLightYears(st.ly) * depth;
+      const proj = projectPoint([st.dir[0] * r, st.dir[1] * r, st.dir[2] * r], this.viewProj);
+      if (!proj || proj.x < 0.03 || proj.x > 0.96 || proj.y < 0.08 || proj.y > 0.90) {
+        el.style.display = 'none';
+        return;
+      }
+      const sx = proj.x * w + 10;
+      const sy = proj.y * h - 6;
+      const collides = placed.some(([px, py]) => Math.abs(sx - px) < 42 && Math.abs(sy - py) < 16);
+      if (collides) {
+        el.style.display = 'none';
+        return;
+      }
+      placed.push([sx, sy]);
+      el.style.display = 'block';
+      el.textContent = depth > 0.15 ? `${st.name} (${st.ly} ly)` : st.name;
+      el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0)`;
+    });
+  }
+
+  render(realTime) {
+    const gl = this.gl;
+    this.post.beginScenePass();
+
+    gl.clearColor(0.003, 0.006, 0.014, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+
+    // 1. Real-Sky Night Dome + J2000 Milky Way + Celestial Grid
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.programs.sky);
+    const su = this.uniforms.sky;
+    gl.uniform2f(su.uResolution, this.post.renderWidth, this.post.renderHeight);
+    gl.uniformMatrix3fv(su.uCamBasis, false, this.basis);
+    gl.uniform1f(su.uTanHalfFov, Math.tan((this.fov * Math.PI) / 360));
+    gl.uniform1f(su.uMilkyWayGlow, this.state.milkyWayGlow);
+    gl.uniform1f(su.uShowGrid, this.state.showGrid ? 1.0 : 0.0);
+    gl.bindVertexArray(this.post.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2. Constellation Stick-Figure Lines
+    if (this.state.lineBrightness > 0.01) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.programs.line);
+      const lu = this.uniforms.line;
+      gl.uniformMatrix4fv(lu.uViewProj, false, this.viewProj);
+      gl.uniform1f(lu.uStarDepth, this.state.starDepth);
+      gl.uniform1f(lu.uSelectedIdx, this.selectedIdx);
+      gl.uniform1f(lu.uLineBrightness, this.state.lineBrightness);
+      gl.bindVertexArray(this.lineVao);
+      gl.drawArrays(gl.LINES, 0, this.lineVertexCount);
+    }
+
+    // 3. Constellation Bright Named Stars (Real Magnitudes & Spectral Colors!)
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(this.programs.star);
+    const stu = this.uniforms.star;
+    gl.uniformMatrix4fv(stu.uViewProj, false, this.viewProj);
+    gl.uniform3fv(stu.uCamPos, this.worldEye);
+    gl.uniform1f(stu.uStarDepth, this.state.starDepth);
+    gl.uniform1f(stu.uSelectedIdx, this.selectedIdx);
+    gl.uniform1f(stu.uViewportHeight, this.post.renderHeight);
+    gl.bindVertexArray(this.starVao);
+    gl.drawArrays(gl.POINTS, 0, this.starCount);
+
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+
+    this.post.finishAndComposite(
+      {
+        exposure: this.state.exposure,
+        bloomIntensity: this.state.bloomIntensity,
+        anamorphicFlare: this.state.anamorphicFlare,
+        chromaticAberration: this.state.chromaticAberration,
+        filmGrain: this.state.filmGrain,
+        bloomThreshold: 0.82,
+      },
+      realTime
+    );
+  }
+
+  getTelemetry(fps) {
+    const c = this.getSelectedConstellation();
+    const depthPct = Math.round(this.state.starDepth * 100);
+    return [
+      { label: '当前星座', value: `${c.name} (${c.latin})` },
+      { label: '投影模式', value: depthPct > 5 ? `3D 实距 ${depthPct}%` : '地球天球视图', accent: depthPct > 5 },
+      { label: '望远镜视场', value: `${this.fov.toFixed(0)}° FOV` },
+      { label: '已收录星座', value: `${CONSTELLATIONS.length} 座` },
+      { label: 'FPS', value: `${Math.round(fps)}` },
+    ];
+  }
+
+  getAudioParams() {
+    return {
+      mass: 0.9,
+      spin: 0.25,
+      diskDensity: 0.35,
+      jetIntensity: 0.0,
+      camDist: 22.0,
+    };
+  }
+}
+
+exports.ConstellationsScene = ConstellationsScene;
+
+};
+
+__modules["js/scenes/constellations/data.js"] = function(exports, __require) {
+// Real J2000 Astronomical Constellation Catalog (16 Iconic Constellations)
+// Each star has authentic Right Ascension (hours), Declination (degrees),
+// Apparent Magnitude (mag), Spectral Temp [0=red M .. 1=blue O], and Real Distance (light-years).
+
+const CONSTELLATION_DEFAULT_STATE = {
+  starDepth: 0.0,          // 0.0 = Earth Celestial Sphere projection -> 1.0 = True 3D Light-Year Depth!
+  lineBrightness: 1.0,     // Constellation stick-figure line opacity
+  showGrid: true,          // Celestial RA/Dec equatorial grid & ecliptic
+  showStarNames: true,     // Named bright stars on selected constellation
+  showLabels: true,        // Clickable constellation name tags
+  milkyWayGlow: 0.85,      // Background Milky Way band brightness
+  autoOrbit: false,
+  autoOrbitSpeed: 0.04,
+  exposure: 1.08,
+  bloomIntensity: 0.62,
+  anamorphicFlare: 0.30,
+  chromaticAberration: 0.10,
+  filmGrain: 0.06,
+  quality: 'high',
+};
+
+// Convert J2000 (RA hours, Dec deg) to unit 3D direction vector (Y = North Celestial Pole)
+function raDecToDir(raHours, decDeg) {
+  const ra = (raHours / 24.0) * Math.PI * 2.0;
+  const dec = (decDeg * Math.PI) / 180.0;
+  const cd = Math.cos(dec);
+  // Astronomical convention: looking from inside sky sphere, RA increases Eastward (counter-clockwise from North)
+  return [cd * Math.cos(-ra), Math.sin(dec), cd * Math.sin(-ra)];
+}
+
+const CONSTELLATIONS = [
+  {
+    id: 'orion',
+    name: '猎户座',
+    enName: 'Orion',
+    latin: 'Ori',
+    season: '冬季星空之王',
+    brightest: '参宿七 Rigel (0.13等) · 参宿四 Betelgeuse',
+    deepSky: 'M42 猎户座大星云 · 马头星云 IC 434',
+    span: '距地球 240 ~ 2,000 光年',
+    desc: '全天最易辨认的赤道星座。肩部橙红超巨星「参宿四」与足部蓝白超巨星「参宿七」遥相辉映，腰带三星下方潜藏肉眼可见的恒星摇篮 M42 猎户座大星云。',
+    stars: [
+      { id: 'betelgeuse', name: '参宿四', ra: 5.919, dec:  7.407, mag: 0.45, temp: 0.14, ly: 548 },
+      { id: 'bellatrix',  name: '参宿五', ra: 5.419, dec:  6.350, mag: 1.64, temp: 0.90, ly: 250 },
+      { id: 'meissa',     name: '觜宿一', ra: 5.585, dec:  9.934, mag: 3.39, temp: 0.96, ly: 1100 },
+      { id: 'mintaka',    name: '参宿三', ra: 5.533, dec: -0.299, mag: 2.23, temp: 0.96, ly: 1200 },
+      { id: 'alnilam',    name: '参宿二', ra: 5.603, dec: -1.202, mag: 1.69, temp: 0.94, ly: 2000 },
+      { id: 'alnitak',    name: '参宿一', ra: 5.679, dec: -1.943, mag: 1.77, temp: 0.96, ly: 1260 },
+      { id: 'saiph',      name: '参宿六', ra: 5.796, dec: -9.670, mag: 2.09, temp: 0.94, ly: 650 },
+      { id: 'rigel',      name: '参宿七', ra: 5.242, dec: -8.202, mag: 0.13, temp: 0.90, ly: 863 },
+    ],
+    lines: [[0,2],[2,1],[0,1],[0,5],[1,3],[3,4],[4,5],[5,6],[3,7],[6,7]],
+  },
+  {
+    id: 'ursa_major',
+    name: '大熊座 (北斗七星)',
+    enName: 'Ursa Major',
+    latin: 'UMa',
+    season: '春季北天拱极',
+    brightest: '玉衡 Alioth (1.77等) · 天枢 Dubhe',
+    deepSky: 'M81 / M82 波德星系对 · M101 风车星系',
+    span: '北斗七星距地球 78 ~ 124 光年',
+    desc: '北半球最著名的指极星群「北斗七星」构成大熊座尾部与脊背。将斗口天璇连向天枢延长 5 倍，即可精准找到北极星。',
+    stars: [
+      { id: 'dubhe',  name: '天枢', ra: 11.062, dec: 61.751, mag: 1.79, temp: 0.30, ly: 123 },
+      { id: 'merak',  name: '天璇', ra: 11.031, dec: 56.382, mag: 2.37, temp: 0.72, ly: 80 },
+      { id: 'phecda', name: '天玑', ra: 11.897, dec: 53.695, mag: 2.44, temp: 0.74, ly: 83 },
+      { id: 'megrez', name: '天权', ra: 12.257, dec: 57.033, mag: 3.31, temp: 0.70, ly: 81 },
+      { id: 'alioth', name: '玉衡', ra: 12.900, dec: 55.960, mag: 1.77, temp: 0.74, ly: 83 },
+      { id: 'mizar',  name: '开阳', ra: 13.399, dec: 54.925, mag: 2.23, temp: 0.72, ly: 83 },
+      { id: 'alkaid', name: '摇光', ra: 13.792, dec: 49.313, mag: 1.86, temp: 0.90, ly: 104 },
+    ],
+    lines: [[0,1],[1,2],[2,3],[3,0],[3,4],[4,5],[5,6]],
+  },
+  {
+    id: 'ursa_minor',
+    name: '小熊座 (北极星)',
+    enName: 'Ursa Minor',
+    latin: 'UMi',
+    season: '全年北天极',
+    brightest: '勾陈一 / 北极星 Polaris (1.98等)',
+    deepSky: '北天极导航基准 · 造父变星三合星系统',
+    span: '北极星距地球约 433 光年',
+    desc: '小斗柄末端的「北极星（勾陈一）」距离地球自转轴北天极不足 0.7°，千百年来一直是北半球航海与天文定位的永恒灯塔。',
+    stars: [
+      { id: 'polaris', name: '北极星', ra: 2.530,  dec: 89.264, mag: 1.98, temp: 0.52, ly: 433 },
+      { id: 'yildun',  name: '勾陈二', ra: 17.537, dec: 86.586, mag: 4.35, temp: 0.74, ly: 172 },
+      { id: 'eps_umi', name: '勾陈三', ra: 16.766, dec: 82.037, mag: 4.21, temp: 0.40, ly: 303 },
+      { id: 'zeta_umi',name: '勾陈四', ra: 15.734, dec: 77.794, mag: 4.29, temp: 0.72, ly: 369 },
+      { id: 'kochab',  name: '帝星',   ra: 14.845, dec: 74.156, mag: 2.08, temp: 0.22, ly: 131 },
+      { id: 'pherkad', name: '太子',   ra: 15.345, dec: 71.834, mag: 3.05, temp: 0.72, ly: 487 },
+      { id: 'eta_umi', name: '勾陈增', ra: 16.292, dec: 75.755, mag: 4.95, temp: 0.62, ly: 97 },
+    ],
+    lines: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,3]],
+  },
+  {
+    id: 'cassiopeia',
+    name: '仙后座',
+    enName: 'Cassiopeia',
+    latin: 'Cas',
+    season: '秋季北天银河',
+    brightest: '王良四 Schedar (2.23等) · 策星 Gamma Cas',
+    deepSky: '第谷超新星遗迹 · 气泡星云 · 银河浓密带',
+    span: '距地球 55 ~ 613 光年',
+    desc: '横跨北天银河的经典「W」形（或 M 形）星座，与北斗七星隔北极星遥遥相对，区域内富含疏散星团与超新星遗迹。',
+    stars: [
+      { id: 'caph',     name: '王良一', ra: 0.153, dec: 59.150, mag: 2.27, temp: 0.62, ly: 55 },
+      { id: 'schedar',  name: '王良四', ra: 0.675, dec: 56.537, mag: 2.23, temp: 0.28, ly: 228 },
+      { id: 'gamma_cas',name: '策星',   ra: 0.945, dec: 60.717, mag: 2.47, temp: 0.95, ly: 550 },
+      { id: 'ruchbah',  name: '阁道三', ra: 1.430, dec: 60.235, mag: 2.68, temp: 0.72, ly: 99 },
+      { id: 'segin',    name: '阁道二', ra: 1.906, dec: 63.670, mag: 3.37, temp: 0.90, ly: 442 },
+    ],
+    lines: [[0,1],[1,2],[2,3],[3,4]],
+  },
+  {
+    id: 'canis_major',
+    name: '大犬座 (天狼星)',
+    enName: 'Canis Major',
+    latin: 'CMa',
+    season: '冬季南天',
+    brightest: '天狼星 Sirius (-1.46等 · 全天最亮恒星)',
+    deepSky: 'M41 疏散星团 · 雷神头盔星云 NGC 2359',
+    span: '天狼星距地球仅 8.6 光年',
+    desc: '顺着猎户座腰带三星向东南延伸，便能遇见夜空最耀眼的宝石——天狼星。它是一对蓝白主序星与白矮星（天狼星 B）组成的近邻双星。',
+    stars: [
+      { id: 'sirius',  name: '天狼星', ra: 6.752, dec: -16.716, mag: -1.46, temp: 0.78, ly: 8.6 },
+      { id: 'mirzam',  name: '军市一', ra: 6.378, dec: -17.956, mag:  1.98, temp: 0.94, ly: 493 },
+      { id: 'muliphen',name: '天狼增', ra: 7.063, dec: -15.633, mag:  4.11, temp: 0.88, ly: 440 },
+      { id: 'wezen',   name: '弧矢一', ra: 7.140, dec: -26.393, mag:  1.84, temp: 0.54, ly: 1600 },
+      { id: 'adhara',  name: '弧矢七', ra: 6.977, dec: -28.972, mag:  1.50, temp: 0.92, ly: 431 },
+      { id: 'aludra',  name: '弧矢二', ra: 7.402, dec: -29.303, mag:  2.45, temp: 0.92, ly: 2000 },
+    ],
+    lines: [[1,0],[0,2],[0,3],[3,4],[3,5]],
+  },
+  {
+    id: 'lyra',
+    name: '天琴座 (织女星)',
+    enName: 'Lyra',
+    latin: 'Lyr',
+    season: '夏季星空',
+    brightest: '织女星 Vega (0.03等 · 夏季大三角)',
+    deepSky: 'M57 环状星云 (著名行星状星云)',
+    span: '织女星距地球仅 25 光年',
+    desc: '小巧精致的菱形竖琴星座，主星「织女星」是北天第二亮星，高速自转呈扁球形，也是天文学上零等星亮度校准的经典基准。',
+    stars: [
+      { id: 'vega',     name: '织女星', ra: 18.616, dec: 38.784, mag: 0.03, temp: 0.78, ly: 25 },
+      { id: 'eps_lyr',  name: '织女二', ra: 18.739, dec: 39.670, mag: 4.67, temp: 0.72, ly: 162 },
+      { id: 'zeta_lyr', name: '织女三', ra: 18.746, dec: 37.605, mag: 4.36, temp: 0.70, ly: 152 },
+      { id: 'sheliak',  name: '渐台二', ra: 18.835, dec: 33.363, mag: 3.52, temp: 0.86, ly: 960 },
+      { id: 'sulafat',  name: '渐台三', ra: 18.982, dec: 32.690, mag: 3.24, temp: 0.84, ly: 620 },
+      { id: 'delta_lyr',name: '渐台一', ra: 18.908, dec: 36.968, mag: 4.22, temp: 0.16, ly: 740 },
+    ],
+    lines: [[0,1],[0,2],[1,2],[2,3],[3,4],[4,5],[5,2]],
+  },
+  {
+    id: 'cygnus',
+    name: '天鹅座 (北十字)',
+    enName: 'Cygnus',
+    latin: 'Cyg',
+    season: '夏秋季银河',
+    brightest: '天津四 Deneb (1.25等 · 极端蓝白超巨星)',
+    deepSky: '天鹅座 X-1 黑洞 · 北美洲星云 NGC 7000',
+    span: '天津四距地球约 2,600 光年',
+    desc: '展翅翱翔在夏夜银河正中央的「北十字」。尾部主星「天津四」真实光度高达太阳 20 万倍，颈部附近还隐藏着人类首颗确认的黑洞天鹅座 X-1。',
+    stars: [
+      { id: 'deneb',    name: '天津四', ra: 20.690, dec: 45.280, mag: 1.25, temp: 0.78, ly: 2615 },
+      { id: 'sadr',     name: '天津一', ra: 20.370, dec: 40.257, mag: 2.23, temp: 0.54, ly: 1800 },
+      { id: 'albireo',  name: '辇道增七', ra: 19.512, dec: 27.960, mag: 3.08, temp: 0.32, ly: 430 },
+      { id: 'gienah_c', name: '天津九', ra: 20.770, dec: 33.970, mag: 2.48, temp: 0.30, ly: 73 },
+      { id: 'delta_cyg',name: '天津二', ra: 19.750, dec: 45.131, mag: 2.87, temp: 0.80, ly: 165 },
+      { id: 'zeta_cyg', name: '天津八', ra: 21.216, dec: 30.227, mag: 3.21, temp: 0.36, ly: 143 },
+    ],
+    lines: [[0,1],[1,2],[4,1],[1,3],[3,5]],
+  },
+  {
+    id: 'aquila',
+    name: '天鹰座 (牛郎星)',
+    enName: 'Aquila',
+    latin: 'Aql',
+    season: '夏季银河东岸',
+    brightest: '河鼓二 / 牛郎星 Altair (0.76等)',
+    deepSky: '夏季大三角南顶点 · 银河暗裂带',
+    span: '牛郎星距地球仅 16.7 光年',
+    desc: '隔银河与织女星相望的「牛郎星（河鼓二）」与其两侧扁担星构成天鹰座核心，与织女星、天津四共同组成著名的「夏季大三角」。',
+    stars: [
+      { id: 'altair',   name: '牛郎星', ra: 19.846, dec:  8.868, mag: 0.76, temp: 0.70, ly: 16.7 },
+      { id: 'tarazed',  name: '河鼓三', ra: 19.771, dec: 10.613, mag: 2.72, temp: 0.22, ly: 395 },
+      { id: 'alshain',  name: '河鼓一', ra: 19.922, dec:  6.407, mag: 3.71, temp: 0.42, ly: 44.7 },
+      { id: 'zeta_aql', name: '吴越',   ra: 19.090, dec: 13.863, mag: 2.99, temp: 0.76, ly: 83 },
+      { id: 'delta_aql',name: '右旗三', ra: 19.425, dec:  3.115, mag: 3.36, temp: 0.64, ly: 51 },
+      { id: 'theta_aql',name: '天桴一', ra: 20.188, dec: -0.821, mag: 3.26, temp: 0.80, ly: 286 },
+      { id: 'lambda_aql',name:'天弁七', ra: 19.104, dec: -4.883, mag: 3.43, temp: 0.82, ly: 125 },
+    ],
+    lines: [[1,0],[0,2],[1,3],[0,4],[4,6],[2,5]],
+  },
+  {
+    id: 'scorpius',
+    name: '天蝎座 (心宿二)',
+    enName: 'Scorpius',
+    latin: 'Sco',
+    season: '夏季南天银河',
+    brightest: '心宿二 Antares (0.96等 · 红超巨星)',
+    deepSky: 'M6 蝴蝶星团 · M7 托勒密星团 · 邻近银心',
+    span: '心宿二距地球约 550 光年',
+    desc: '宛如巨型「J」形蝎尾横卧夏夜南方低空。心脏处的红超巨星「心宿二（大火）」半径超过太阳 680 倍，古人以「七月流火」纪其西沉。',
+    stars: [
+      { id: 'antares',  name: '心宿二', ra: 16.490, dec: -26.432, mag: 0.96, temp: 0.12, ly: 550 },
+      { id: 'dschubba', name: '房宿三', ra: 16.006, dec: -22.622, mag: 2.29, temp: 0.94, ly: 444 },
+      { id: 'acrab',    name: '房宿四', ra: 16.091, dec: -19.805, mag: 2.56, temp: 0.94, ly: 404 },
+      { id: 'pi_sco',   name: '房宿一', ra: 15.981, dec: -26.114, mag: 2.89, temp: 0.94, ly: 590 },
+      { id: 'tau_sco',  name: '心宿三', ra: 16.598, dec: -28.216, mag: 2.82, temp: 0.96, ly: 470 },
+      { id: 'eps_sco',  name: '尾宿二', ra: 16.836, dec: -34.293, mag: 2.29, temp: 0.28, ly: 64 },
+      { id: 'sargas',   name: '尾宿五', ra: 17.622, dec: -42.998, mag: 1.86, temp: 0.62, ly: 329 },
+      { id: 'shaula',   name: '尾宿八', ra: 17.560, dec: -37.104, mag: 1.62, temp: 0.94, ly: 570 },
+    ],
+    lines: [[2,1],[1,3],[1,0],[0,4],[4,5],[5,6],[6,7]],
+  },
+  {
+    id: 'sagittarius',
+    name: '人马座 (银心方向)',
+    enName: 'Sagittarius',
+    latin: 'Sgr',
+    season: '夏季银河中心',
+    brightest: '箕宿三 Kaus Australis (1.85等) · 斗宿四 Nunki',
+    deepSky: '银河系银心 Sgr A* · M8 礁湖星云 · M20 三叶星云',
+    span: '茶壶星群背后即是 2.6 万光年外的银心',
+    desc: '形似「茶壶」的黄道星座，茶壶嘴正指向银河系最明亮的核心——人马座 A* 超大质量黑洞方向，拥有全天最密集的梅西耶深空天体。',
+    stars: [
+      { id: 'kaus_aus', name: '箕宿三', ra: 18.403, dec: -34.385, mag: 1.85, temp: 0.80, ly: 143 },
+      { id: 'nunki',    name: '斗宿四', ra: 18.921, dec: -26.297, mag: 2.05, temp: 0.90, ly: 228 },
+      { id: 'ascella',  name: '斗宿六', ra: 19.043, dec: -29.880, mag: 2.60, temp: 0.74, ly: 88 },
+      { id: 'kaus_med', name: '箕宿二', ra: 18.350, dec: -29.828, mag: 2.72, temp: 0.26, ly: 348 },
+      { id: 'kaus_bor', name: '斗宿二', ra: 18.466, dec: -25.422, mag: 2.82, temp: 0.30, ly: 78 },
+      { id: 'alnasl',   name: '箕宿一', ra: 18.097, dec: -30.424, mag: 2.98, temp: 0.30, ly: 97 },
+      { id: 'phi_sgr',  name: '斗宿一', ra: 18.761, dec: -26.991, mag: 3.17, temp: 0.84, ly: 239 },
+      { id: 'tau_sgr',  name: '斗宿五', ra: 19.115, dec: -27.670, mag: 3.32, temp: 0.28, ly: 122 },
+    ],
+    lines: [[5,3],[3,0],[0,2],[2,6],[6,4],[4,3],[6,1],[1,7],[7,2]],
+  },
+  {
+    id: 'taurus',
+    name: '金牛座 (毕宿五)',
+    enName: 'Taurus',
+    latin: 'Tau',
+    season: '冬季黄道',
+    brightest: '毕宿五 Aldebaran (0.86等) · 五车五 Elnath',
+    deepSky: 'M45 昴宿星团 (七姊妹) · M1 蟹状星云',
+    span: '毕宿五距地球 65 光年 · 昴宿星团 444 光年',
+    desc: '位于猎户座西北方的古老黄道星座。V 形毕宿星团与橙红巨星「毕宿五」构成牛头，肩部的 M45 昴宿星团则是夜空最迷人的蓝白疏散星团。',
+    stars: [
+      { id: 'aldebaran',name: '毕宿五', ra: 4.599, dec: 16.509, mag: 0.86, temp: 0.20, ly: 65 },
+      { id: 'elnath',   name: '五车五', ra: 5.438, dec: 28.607, mag: 1.65, temp: 0.86, ly: 134 },
+      { id: 'alcyone',  name: '昴宿六', ra: 3.791, dec: 24.105, mag: 2.87, temp: 0.88, ly: 444 },
+      { id: 'zeta_tau', name: '天关',   ra: 5.627, dec: 21.143, mag: 2.97, temp: 0.92, ly: 440 },
+      { id: 'theta_tau',name: '毕宿六', ra: 4.478, dec: 15.871, mag: 3.40, temp: 0.72, ly: 150 },
+      { id: 'gamma_tau',name: '毕宿四', ra: 4.330, dec: 15.628, mag: 3.65, temp: 0.34, ly: 154 },
+      { id: 'eps_tau',  name: '毕宿一', ra: 4.477, dec: 19.180, mag: 3.53, temp: 0.32, ly: 147 },
+    ],
+    lines: [[0,4],[4,5],[5,6],[6,1],[0,3],[6,2]],
+  },
+  {
+    id: 'leo',
+    name: '狮子座 (轩辕十四)',
+    enName: 'Leo',
+    latin: 'Leo',
+    season: '春季黄道',
+    brightest: '轩辕十四 Regulus (1.36等) · 五帝座一 Denebola',
+    deepSky: '狮子座三重星系 M65 / M66 / NGC 3628',
+    span: '轩辕十四距地球 79 光年',
+    desc: '春季夜空最具王者气派的黄道星座，前部呈反问号「镰刀」星群勾勒狮头，紧贴黄道的蓝白主星「轩辕十四」自转快到几乎撕裂自身。',
+    stars: [
+      { id: 'regulus',  name: '轩辕十四', ra: 10.140, dec: 11.967, mag: 1.36, temp: 0.86, ly: 79 },
+      { id: 'denebola', name: '五帝座一', ra: 11.818, dec: 14.572, mag: 2.14, temp: 0.74, ly: 36 },
+      { id: 'algieba',  name: '轩辕十二', ra: 10.333, dec: 19.842, mag: 2.01, temp: 0.28, ly: 130 },
+      { id: 'zosma',    name: '太微右垣五',ra: 11.235, dec: 20.524, mag: 2.56, temp: 0.72, ly: 58 },
+      { id: 'chertan',  name: '太微右垣四',ra: 11.237, dec: 15.430, mag: 3.33, temp: 0.74, ly: 165 },
+      { id: 'eta_leo',  name: '轩辕十三', ra: 10.122, dec: 16.763, mag: 3.48, temp: 0.78, ly: 1270 },
+      { id: 'adhefera', name: '轩辕十一', ra: 10.278, dec: 23.417, mag: 3.44, temp: 0.62, ly: 274 },
+      { id: 'rasalas',  name: '轩辕九',   ra: 9.879,  dec: 26.007, mag: 3.88, temp: 0.28, ly: 124 },
+    ],
+    lines: [[0,5],[5,2],[2,6],[6,7],[2,3],[3,1],[1,4],[4,0],[3,4]],
+  },
+  {
+    id: 'gemini',
+    name: '双子座',
+    enName: 'Gemini',
+    latin: 'Gem',
+    season: '冬春季黄道',
+    brightest: '北河三 Pollux (1.14等) · 北河二 Castor',
+    deepSky: 'M35 疏散星团 · 爱斯基摩星云 NGC 2392',
+    span: '北河三 34 光年 · 北河二六合星系统 51 光年',
+    desc: '高悬冬季银河边缘的双胞胎星座。两颗明亮双星「北河二」（罕见的六合星系统）与橙黄巨星「北河三」并肩闪耀，每年 12 月更有壮观双子座流星雨。',
+    stars: [
+      { id: 'pollux',   name: '北河三', ra: 7.755, dec: 28.026, mag: 1.14, temp: 0.30, ly: 34 },
+      { id: 'castor',   name: '北河二', ra: 7.577, dec: 31.888, mag: 1.58, temp: 0.76, ly: 51 },
+      { id: 'alhena',   name: '井宿三', ra: 6.629, dec: 16.399, mag: 1.93, temp: 0.76, ly: 109 },
+      { id: 'wasat',    name: '天樽二', ra: 7.335, dec: 21.982, mag: 3.53, temp: 0.64, ly: 60 },
+      { id: 'mebsuta',  name: '井宿五', ra: 6.732, dec: 25.131, mag: 3.06, temp: 0.34, ly: 840 },
+      { id: 'tejat',    name: '井宿一', ra: 6.383, dec: 22.514, mag: 2.87, temp: 0.14, ly: 230 },
+    ],
+    lines: [[1,0],[1,4],[4,5],[0,3],[3,2]],
+  },
+  {
+    id: 'pegasus',
+    name: '飞马座 (秋季四边形)',
+    enName: 'Pegasus',
+    latin: 'Peg',
+    season: '秋季星空',
+    brightest: '危宿三 Enif (2.38等) · 室宿二 Scheat',
+    deepSky: 'M15 球状星团 · 斯蒂芬五重星系',
+    span: '距地球 107 ~ 690 光年',
+    desc: '秋季夜空最醒目的坐标「秋季四边形」由飞马座三颗主星与仙女座壁宿二共同围成，51 Pegasi 还是人类首次在类太阳恒星旁发现系外行星的地方。',
+    stars: [
+      { id: 'markab',   name: '室宿一', ra: 23.079, dec: 15.205, mag: 2.49, temp: 0.80, ly: 133 },
+      { id: 'scheat',   name: '室宿二', ra: 23.063, dec: 28.083, mag: 2.44, temp: 0.14, ly: 196 },
+      { id: 'algenib',  name: '壁宿一', ra:  0.220, dec: 15.184, mag: 2.83, temp: 0.94, ly: 390 },
+      { id: 'alpheratz_p',name:'壁宿二',ra:  0.140, dec: 29.090, mag: 2.07, temp: 0.84, ly: 97 },
+      { id: 'enif',     name: '危宿三', ra: 21.736, dec:  9.875, mag: 2.38, temp: 0.22, ly: 690 },
+      { id: 'homam',    name: '雷电一', ra: 22.691, dec: 10.831, mag: 3.41, temp: 0.84, ly: 204 },
+    ],
+    lines: [[0,1],[1,3],[3,2],[2,0],[0,5],[5,4]],
+  },
+  {
+    id: 'andromeda',
+    name: '仙女座 (M31 方向)',
+    enName: 'Andromeda',
+    latin: 'And',
+    season: '秋季北天',
+    brightest: '壁宿二 Alpheratz (2.07等) · 奎宿九 Mirach',
+    deepSky: 'M31 仙女座大星系 (肉眼可见最远星系 254万光年)',
+    span: '恒星距地球 97 ~ 350 光年 · M31 远在 254 万光年外',
+    desc: '从秋季四边形东北角延伸出的一列亮星，在主星「奎宿九」北侧不远处，便是肉眼可见的巨大邻近河外星系——M31 仙女座星系。',
+    stars: [
+      { id: 'alpheratz',name: '壁宿二', ra: 0.140, dec: 29.090, mag: 2.07, temp: 0.84, ly: 97 },
+      { id: 'delta_and',name: '奎宿五', ra: 0.655, dec: 30.861, mag: 3.27, temp: 0.26, ly: 105 },
+      { id: 'mirach',   name: '奎宿九', ra: 1.162, dec: 35.621, mag: 2.07, temp: 0.16, ly: 197 },
+      { id: 'almach',   name: '天大将军一',ra: 2.065, dec: 42.330, mag: 2.10, temp: 0.26, ly: 350 },
+      { id: 'mu_and',   name: '奎宿八', ra: 0.946, dec: 38.499, mag: 3.86, temp: 0.72, ly: 130 },
+    ],
+    lines: [[0,1],[1,2],[2,3],[2,4]],
+  },
+  {
+    id: 'crux',
+    name: '南十字座',
+    enName: 'Crux',
+    latin: 'Cru',
+    season: '春季南天银河',
+    brightest: '十字架二 Acrux (0.77等) · 十字架三 Mimosa',
+    deepSky: '煤袋暗星云 (Coalsack) · 珠宝盒星团 NGC 4755',
+    span: '距地球 88 ~ 364 光年',
+    desc: '全天面积最小却最璀璨的星座，镶嵌在南天浓密银河与漆黑煤袋暗星云之畔。沿长轴向下延伸约 4.5 倍即可在南半球精准指明南天极方向。',
+    stars: [
+      { id: 'acrux',  name: '十字架二', ra: 12.443, dec: -63.099, mag: 0.77, temp: 0.96, ly: 320 },
+      { id: 'mimosa', name: '十字架三', ra: 12.795, dec: -59.689, mag: 1.25, temp: 0.96, ly: 280 },
+      { id: 'gacrux', name: '十字架一', ra: 12.519, dec: -57.113, mag: 1.59, temp: 0.14, ly: 88 },
+      { id: 'imai',   name: '十字架四', ra: 12.252, dec: -58.749, mag: 2.79, temp: 0.94, ly: 345 },
+    ],
+    lines: [[0,2],[1,3]],
+  },
+];
+
+// Precompute centroid direction for each constellation for smooth camera focusing & label placement
+for (const c of CONSTELLATIONS) {
+  let sx = 0, sy = 0, sz = 0;
+  for (const st of c.stars) {
+    const d = raDecToDir(st.ra, st.dec);
+    st.dir = d;
+    sx += d[0]; sy += d[1]; sz += d[2];
+  }
+  const len = Math.hypot(sx, sy, sz) || 1;
+  c.centerDir = [sx / len, sy / len, sz / len];
+}
+
+const CONSTELLATION_BY_ID = Object.fromEntries(CONSTELLATIONS.map((c) => [c.id, c]));
+
+exports.CONSTELLATION_DEFAULT_STATE = CONSTELLATION_DEFAULT_STATE;
+exports.CONSTELLATIONS = CONSTELLATIONS;
+exports.CONSTELLATION_BY_ID = CONSTELLATION_BY_ID;
+exports.raDecToDir = raDecToDir;
+
+};
+
+__modules["js/scenes/constellations/shaders.js"] = function(exports, __require) {
+// WebGL2 GLSL 300 es Shaders for the Real-Sky 3D Constellations Planetarium:
+// - Deep Night Sky & Accurate Celestial Milky Way Band
+// - 3D Morphable Constellation Stars (Earth Celestial Sphere <-> True Light-Year 3D Depth!)
+// - Golden/Sapphire Constellation Stick-Figure Lines & Equatorial Celestial Grid
+
+const PLANETARIUM_SKY_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+uniform mat3 uCamBasis;
+uniform float uTanHalfFov;
+uniform float uMilkyWayGlow;
+uniform float uShowGrid;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 hash32(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yzz) * p3.zyx);
+}
+
+float hash13(vec3 p3) {
+  p3 = fract(p3 * 0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise3(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash13(i+vec3(0,0,0)), hash13(i+vec3(1,0,0)), f.x),
+        mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash13(i+vec3(0,0,1)), hash13(i+vec3(1,0,1)), f.x),
+        mix(hash13(i+vec3(0,1,1)), hash13(i+vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
+}
+
+float fbm(vec3 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise3(p);
+    p = p * 2.06 + vec3(9.3, 5.1, 3.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+vec3 bgStars(vec3 dir, float scale, float density, float lum) {
+  vec3 a = abs(dir);
+  vec2 uv;
+  float fid;
+  if (a.x >= a.y && a.x >= a.z) { uv = dir.yz / a.x; fid = dir.x > 0.0 ? 0.0 : 1.0; }
+  else if (a.y >= a.x && a.y >= a.z) { uv = dir.xz / a.y; fid = dir.y > 0.0 ? 2.0 : 3.0; }
+  else { uv = dir.xy / a.z; fid = dir.z > 0.0 ? 4.0 : 5.0; }
+
+  vec2 grid = uv * scale;
+  vec2 cell = floor(grid);
+  vec2 f = fract(grid);
+  vec2 seed = cell + vec2(fid * 137.0, fid * 293.0);
+  vec3 r = hash32(seed);
+  if (r.z > density) return vec3(0.0);
+
+  vec2 c = 0.18 + 0.64 * r.xy;
+  float d = length(f - c);
+  float mag = pow(hash12(seed + 19.3), 4.2);
+  float rad = mix(0.024, 0.078, mag);
+  float g = exp(-(d * d) / max(rad * rad * 0.25, 1e-5));
+  vec3 tint = mix(vec3(1.0, 0.72, 0.46), vec3(0.68, 0.84, 1.0), hash12(seed + 71.1));
+  return tint * g * (0.12 + 2.4 * mag) * lum;
+}
+
+void main() {
+  vec2 ndc = (gl_FragCoord.xy / uResolution) * 2.0 - 1.0;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec3 dir = normalize(
+    uCamBasis[2] +
+    uCamBasis[0] * (ndc.x * aspect * uTanHalfFov) +
+    uCamBasis[1] * (ndc.y * uTanHalfFov)
+  );
+
+  vec3 col = vec3(0.004, 0.007, 0.015);
+
+  // Authentic J2000 Galactic Plane orientation!
+  // North Galactic Pole in J2000: RA = 12h 51m (192.86 deg), Dec = +27.13 deg
+  // Galactic Center (Sagittarius A*): RA = 17h 45m, Dec = -29.0 deg
+  vec3 ngp = normalize(vec3(-0.8676, 0.4560, 0.1981));
+  vec3 gcDir = normalize(vec3(-0.0549, -0.4848, 0.8729));
+  float galLat = dot(dir, ngp);
+
+  if (uMilkyWayGlow > 0.01) {
+    float band = exp(-abs(galLat) * 5.8);
+    float coreFocus = pow(max(dot(dir, gcDir), 0.0), 3.2);
+    float n1 = fbm(dir * 3.2 + vec3(1.4, -0.5, 2.2));
+    float n2 = fbm(dir * 8.4 + vec3(-2.3, 1.8, 0.6));
+    float dustRift = smoothstep(0.36, 0.68, n2) * exp(-abs(galLat) * 14.0);
+
+    vec3 mwBlue = vec3(0.08, 0.15, 0.32);
+    vec3 mwCore = vec3(0.55, 0.38, 0.22) * (0.28 + 1.45 * coreFocus);
+    vec3 mw = mix(mwBlue, mwCore, clamp(n1 * 0.65 + coreFocus * 0.75, 0.0, 1.0)) * band * (0.38 + 0.92 * n1);
+    mw *= (1.0 - 0.74 * dustRift);
+    col += mw * uMilkyWayGlow * 0.56;
+  }
+
+  // Background deep starfield
+  float mwBoost = 1.0 + 0.85 * exp(-abs(galLat) * 4.8);
+  col += bgStars(dir, 42.0, 0.06, 0.95);
+  col += bgStars(dir, 92.0, 0.11 * mwBoost, 0.62);
+  col += bgStars(dir, 175.0, 0.16 * mwBoost, 0.30);
+
+  // Razor-fine Celestial Equatorial RA/Dec Grid + Ecliptic Circle
+  if (uShowGrid > 0.5) {
+    float dec = asin(clamp(dir.y, -1.0, 1.0)); // -PI/2 .. +PI/2
+    float ra = atan(-dir.z, dir.x);           // -PI .. +PI
+    float decGrid = smoothstep(0.9993, 1.0, abs(cos(dec * 6.0))); // Every 15 deg
+    float raGrid  = smoothstep(0.9993, 1.0, abs(cos(ra * 12.0))) * smoothstep(1.52, 1.32, abs(dec)); // Every 1h
+    float eqLine  = exp(-abs(dec) * 460.0);
+
+    // Ecliptic plane tilted 23.44 deg from celestial equator
+    vec3 eclPole = normalize(vec3(0.0, 0.9175, -0.3978));
+    float eclLine = exp(-abs(dot(dir, eclPole)) * 460.0);
+
+    col += vec3(0.16, 0.30, 0.54) * max(decGrid, raGrid) * 0.24;
+    col += vec3(0.24, 0.56, 0.95) * eqLine * 0.34;
+    col += vec3(0.88, 0.66, 0.26) * eclLine * 0.30;
+  }
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// =============================================================================
+// 2. Constellation Bright Stars Shader (Morphs smoothly between Sky Dome & True 3D Light-Year Depth!)
+// =============================================================================
+const CONST_STAR_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aDir;   // Unit J2000 sky direction
+layout(location = 1) in vec4 aInfo;  // (mag, temp01, logDistLy, constIndex)
+
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform float uStarDepth;      // 0 = flat celestial sphere (R=100), 1 = true 3D light-year distance!
+uniform float uSelectedIdx;    // Highlighted constellation index
+uniform float uViewportHeight;
+
+out vec3 vColor;
+out float vHighlight;
+
+vec3 spectralColor(float t) {
+  vec3 cM = vec3(1.15, 0.44, 0.22); // Antares / Betelgeuse orange-red
+  vec3 cG = vec3(1.08, 0.88, 0.62); // Polaris / Sun gold-white
+  vec3 cA = vec3(0.98, 0.99, 1.12); // Sirius / Vega pure brilliant white
+  vec3 cO = vec3(0.56, 0.80, 1.42); // Rigel / Mintaka sapphire blue
+  if (t < 0.35) return mix(cM, cG, t / 0.35);
+  if (t < 0.68) return mix(cG, cA, (t - 0.35) / 0.33);
+  return mix(cA, cO, (t - 0.68) / 0.32);
+}
+
+void main() {
+  float mag = aInfo.x;
+  float temp = aInfo.y;
+  float normDist = aInfo.z; // mapped real light-year radius (18 .. 175)
+  float cIdx = aInfo.w;
+
+  float r = mix(100.0, normDist, uStarDepth);
+  vec3 worldPos = aDir * r;
+
+  gl_Position = uViewProj * vec4(worldPos, 1.0);
+
+  bool isSel = abs(cIdx - uSelectedIdx) < 0.25;
+  vHighlight = isSel ? 1.0 : 0.0;
+
+  // Magnitude -> visual size & luminance (Sirius -1.46 blazes brightest!)
+  float magFactor = clamp((4.8 - mag) / 5.5, 0.28, 1.35);
+  float dist = max(length(worldPos - uCamPos), 8.0);
+  float scale = (magFactor * (isSel ? 1.38 : 1.05) * uViewportHeight * 1.15) / max(dist, 30.0);
+  gl_PointSize = clamp(scale, 4.5, 32.0);
+
+  vec3 baseCol = spectralColor(temp);
+  vColor = baseCol * (0.75 + 1.55 * magFactor) * (isSel ? 1.45 : 0.92);
+}
+`;
+
+const CONST_STAR_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vColor;
+in float vHighlight;
+out vec4 fragColor;
+
+void main() {
+  vec2 uv = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(uv, uv);
+  if (r2 >= 1.0) discard;
+  float r = sqrt(r2);
+
+  float core = exp(-r2 * 20.0) * 1.55;
+  float halo = exp(-r * 4.0) * 0.42;
+  float spike = (exp(-abs(uv.x) * 16.0) * exp(-abs(uv.y) * 2.5)
+               + exp(-abs(uv.y) * 16.0) * exp(-abs(uv.x) * 2.5)) * (0.28 + 0.24 * vHighlight);
+  float intensity = (core + halo + spike) * smoothstep(1.0, 0.72, r);
+  fragColor = vec4(vColor * intensity, 1.0);
+}
+`;
+
+// =============================================================================
+// 3. Constellation Stick-Figure Lines Shader (Morphs cleanly with 3D Depth too!)
+// =============================================================================
+const CONST_LINE_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aDir;
+layout(location = 1) in vec2 aMeta; // (normDist, constIndex)
+
+uniform mat4 uViewProj;
+uniform float uStarDepth;
+uniform float uSelectedIdx;
+
+out float vSelected;
+
+void main() {
+  float r = mix(100.0, aMeta.x, uStarDepth);
+  gl_Position = uViewProj * vec4(aDir * r, 1.0);
+  vSelected = abs(aMeta.y - uSelectedIdx) < 0.25 ? 1.0 : 0.0;
+}
+`;
+
+const CONST_LINE_FRAG = `#version 300 es
+precision highp float;
+
+in float vSelected;
+out vec4 fragColor;
+
+uniform float uLineBrightness;
+
+void main() {
+  if (uLineBrightness <= 0.01) discard;
+  // Selected constellation glows luminous warm gold; others glow crisp celestial azure!
+  vec3 col = vSelected > 0.5 ? vec3(1.15, 0.88, 0.42) : vec3(0.32, 0.58, 0.98);
+  float alpha = (vSelected > 0.5 ? 0.82 : 0.34) * uLineBrightness;
+  fragColor = vec4(col * alpha, alpha);
+}
+`;
+
+exports.PLANETARIUM_SKY_FRAG = PLANETARIUM_SKY_FRAG;
+exports.CONST_STAR_VERT = CONST_STAR_VERT;
+exports.CONST_STAR_FRAG = CONST_STAR_FRAG;
+exports.CONST_LINE_VERT = CONST_LINE_VERT;
+exports.CONST_LINE_FRAG = CONST_LINE_FRAG;
+
+};
+
 __modules["js/scenes/galaxy/GalaxyScene.js"] = function(exports, __require) {
 // 3D Milky Way Barred Spiral Galaxy Scene (115,000+ HDR Stars + Volumetric H-II Nebulae + Dark Dust Lanes)
 
@@ -6921,17 +8342,20 @@ const QUALITY_SCALE = {
 };
 
 class GalaxyScene {
-  constructor(gl, canvas, postProcessor, onLandmarkChange) {
+  constructor(gl, canvas, postProcessor, onLandmarkChange, onScaleWarp = null) {
     this.id = 'galaxy';
     this.gl = gl;
     this.canvas = canvas;
     this.post = postProcessor;
     this.onLandmarkChange = onLandmarkChange;
+    this.onScaleWarp = onScaleWarp;
 
     this.state = { ...GALAXY_DEFAULT_STATE };
     this.simTime = 0;
     this.focusedId = 'overview';
-    this.camera = new GalaxyCamera(canvas);
+    this.camera = new GalaxyCamera(canvas, (dir) => {
+      if (this.onScaleWarp) this.onScaleWarp('galaxy', dir, this.focusedId);
+    });
 
     this._initGL();
     this._createLabelsDOM();
@@ -7230,27 +8654,7 @@ class GalaxyScene {
     gl.bindVertexArray(this.starsMesh.vao);
     gl.drawArrays(gl.POINTS, bgStars, drawCount - bgStars);
 
-    // -------------------------------------------------------------------------
-    // 6. Solar System Pulsing Locator Reticle ("You Are Here" on Orion Spur)
-    // -------------------------------------------------------------------------
-    if (this.state.showLandmarks) {
-      const solarPos = this.getLandmarkWorldPos(LANDMARK_BY_ID.solar);
-      const distSolar = Math.hypot(
-        solarPos[0] - camEye[0],
-        solarPos[1] - camEye[1],
-        solarPos[2] - camEye[2]
-      );
-      gl.useProgram(this.programs.beacon);
-      gl.uniformMatrix4fv(bu.uViewProj, false, vp);
-      gl.uniform3f(bu.uCamRight, basis[0], basis[1], basis[2]);
-      gl.uniform3f(bu.uCamUp, basis[3], basis[4], basis[5]);
-      gl.uniform3f(bu.uWorldPos, solarPos[0], solarPos[1], solarPos[2]);
-      gl.uniform1f(bu.uSize, Math.max(1.2, Math.min(4.8, distSolar * 0.042)));
-      gl.uniform1i(bu.uBeaconType, 1);
-      gl.uniform1f(bu.uTime, realTime);
-      gl.bindVertexArray(this.beaconVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
+    // Solar System location is marked cleanly via its floating text label (no oversized reticle ring)
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);
@@ -8299,8 +9703,9 @@ __modules["js/scenes/galaxy/GalaxyCamera.js"] = function(exports, __require) {
 const { vec3, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply } = __require("js/math.js");
 
 class GalaxyCamera {
-  constructor(canvas) {
+  constructor(canvas, onScaleBoundary = null) {
     this.canvas = canvas;
+    this.onScaleBoundary = onScaleBoundary;
     this.active = false;
 
     this.distance = 108.0;
@@ -8323,11 +9728,16 @@ class GalaxyCamera {
     this.viewProj = new Float32Array(16);
 
     this.isDragging = false;
+    this.dragMode = 'orbit'; // 'orbit' | 'pan'
     this.lastX = 0;
     this.lastY = 0;
     this.pinchDist = 0;
     this.userInteracting = false;
     this.keys = new Set();
+
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+    this.boundaryAccum = 0;
 
     this._onPointerDown = this._onPointerDown.bind(this);
     this._onPointerMove = this._onPointerMove.bind(this);
@@ -8338,6 +9748,7 @@ class GalaxyCamera {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
   }
 
   attach() {
@@ -8345,6 +9756,7 @@ class GalaxyCamera {
     this.active = true;
     const el = this.canvas;
     el.addEventListener('pointerdown', this._onPointerDown);
+    el.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
@@ -8361,9 +9773,11 @@ class GalaxyCamera {
     this.active = false;
     this.isDragging = false;
     this.userInteracting = false;
+    this.boundaryAccum = 0;
     this.keys.clear();
     const el = this.canvas;
     el.removeEventListener('pointerdown', this._onPointerDown);
+    el.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -8376,8 +9790,10 @@ class GalaxyCamera {
   }
 
   _onPointerDown(e) {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
     this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
     this.userInteracting = true;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
@@ -8390,8 +9806,16 @@ class GalaxyCamera {
     const dy = e.clientY - this.lastY;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
-    this.targetTheta -= dx * 0.0052;
-    this.targetPhi = Math.max(0.06, Math.min(Math.PI - 0.06, this.targetPhi - dy * 0.0052));
+    if (this.dragMode === 'pan') {
+      const panScale = this.distance * 0.00145;
+      const b = this.basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * panScale;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * panScale;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * panScale;
+    } else {
+      this.targetTheta -= dx * 0.0052;
+      this.targetPhi = Math.max(0.06, Math.min(Math.PI - 0.06, this.targetPhi - dy * 0.0052));
+    }
   }
 
   _onPointerUp() {
@@ -8402,7 +9826,27 @@ class GalaxyCamera {
   _onWheel(e) {
     e.preventDefault();
     const factor = Math.exp(e.deltaY * 0.00115);
-    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance * factor));
+    const nextDist = this.targetDistance * factor;
+    if (nextDist >= this.maxDistance * 0.985 && e.deltaY > 0 && this.onScaleBoundary) {
+      this.targetDistance = this.maxDistance;
+      this.boundaryAccum = Math.max(0, this.boundaryAccum) + e.deltaY;
+      if (this.boundaryAccum >= 180) {
+        this.boundaryAccum = 0;
+        this.onScaleBoundary('out');
+      }
+      return;
+    }
+    if (nextDist <= this.minDistance * 1.02 && e.deltaY < 0 && this.onScaleBoundary) {
+      this.targetDistance = this.minDistance;
+      this.boundaryAccum = Math.min(0, this.boundaryAccum) + e.deltaY;
+      if (this.boundaryAccum <= -180) {
+        this.boundaryAccum = 0;
+        this.onScaleBoundary('in');
+      }
+      return;
+    }
+    this.boundaryAccum = 0;
+    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, nextDist));
   }
 
   _onTouchStart(e) {
@@ -8437,6 +9881,7 @@ class GalaxyCamera {
 
   flyTo(dist, theta, phi) {
     if (dist !== undefined) this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, dist));
+    this.targetPanOffset.fill(0);
     if (phi !== undefined) this.targetPhi = phi;
     if (theta !== undefined) {
       let diff = ((theta - this.targetTheta + Math.PI) % (2 * Math.PI)) - Math.PI;
@@ -8472,9 +9917,13 @@ class GalaxyCamera {
     this.phi += (this.targetPhi - this.phi) * damp;
 
     const focusDamp = 1.0 - Math.exp(-7.5 * dt);
-    this.focusPos[0] += (targetWorldPos[0] - this.focusPos[0]) * focusDamp;
-    this.focusPos[1] += (targetWorldPos[1] - this.focusPos[1]) * focusDamp;
-    this.focusPos[2] += (targetWorldPos[2] - this.focusPos[2]) * focusDamp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * focusDamp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * focusDamp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * focusDamp;
+
+    this.focusPos[0] += (targetWorldPos[0] + this.panOffset[0] - this.focusPos[0]) * focusDamp;
+    this.focusPos[1] += (targetWorldPos[1] + this.panOffset[1] - this.focusPos[1]) * focusDamp;
+    this.focusPos[2] += (targetWorldPos[2] + this.panOffset[2] - this.focusPos[2]) * focusDamp;
 
     const sinPhi = Math.sin(this.phi);
     const cosPhi = Math.cos(this.phi);
@@ -8533,17 +9982,20 @@ const QUALITY_SCALE = {
 };
 
 class UniverseScene {
-  constructor(gl, canvas, postProcessor, onStopChange) {
+  constructor(gl, canvas, postProcessor, onStopChange, onScaleWarp = null) {
     this.id = 'universe';
     this.gl = gl;
     this.canvas = canvas;
     this.post = postProcessor;
     this.onStopChange = onStopChange;
+    this.onScaleWarp = onScaleWarp;
 
     this.state = { ...UNIVERSE_DEFAULT_STATE };
     this.simTime = 0;
     this.focusedId = 'laniakea';
-    this.camera = new UniverseCamera(canvas);
+    this.camera = new UniverseCamera(canvas, (dir) => {
+      if (this.onScaleWarp) this.onScaleWarp('universe', dir, this.focusedId);
+    });
 
     this._initGL();
     this._createLabelsDOM();
@@ -8819,21 +10271,7 @@ class UniverseScene {
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 
-    // Iconic Nature-2014 Crimson Red Dot with White Ring pinpointing our Milky Way inside Laniakea!
-    if (this.state.showLabels && this.camera.distance > 22 && this.camera.distance < 340) {
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.useProgram(this.programs.redDot);
-      const ru = this.uniforms.redDot;
-      gl.uniformMatrix4fv(ru.uViewProj, false, vp);
-      gl.uniform3f(ru.uCamRight, basis[0], basis[1], basis[2]);
-      gl.uniform3f(ru.uCamUp, basis[3], basis[4], basis[5]);
-      gl.uniform3f(ru.uWorldPos, 24.0, -5.0, 9.0);
-      gl.uniform1f(ru.uSize, Math.max(1.5, this.camera.distance * 0.022));
-      gl.uniform1f(ru.uTime, realTime);
-      gl.bindVertexArray(this.beaconVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
+    // Milky Way position is indicated cleanly via its floating text label (no oversized circle overlay)
 
     // -------------------------------------------------------------------------
     // 5. Translucent Planck Satellite CMB Primordial Horizon Sphere (R = 465)
@@ -10064,8 +11502,9 @@ __modules["js/scenes/universe/UniverseCamera.js"] = function(exports, __require)
 const { vec3, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply } = __require("js/math.js");
 
 class UniverseCamera {
-  constructor(canvas) {
+  constructor(canvas, onScaleBoundary = null) {
     this.canvas = canvas;
+    this.onScaleBoundary = onScaleBoundary;
     this.active = false;
 
     // Open directly on the breathtaking Nature-2014 Laniakea Supercluster gravitational watershed!
@@ -10089,11 +11528,16 @@ class UniverseCamera {
     this.viewProj = new Float32Array(16);
 
     this.isDragging = false;
+    this.dragMode = 'orbit'; // 'orbit' | 'pan'
     this.lastX = 0;
     this.lastY = 0;
     this.pinchDist = 0;
     this.userInteracting = false;
     this.keys = new Set();
+
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+    this.boundaryAccum = 0;
 
     this._onPointerDown = this._onPointerDown.bind(this);
     this._onPointerMove = this._onPointerMove.bind(this);
@@ -10104,6 +11548,7 @@ class UniverseCamera {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
   }
 
   attach() {
@@ -10111,6 +11556,7 @@ class UniverseCamera {
     this.active = true;
     const el = this.canvas;
     el.addEventListener('pointerdown', this._onPointerDown);
+    el.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
@@ -10127,9 +11573,11 @@ class UniverseCamera {
     this.active = false;
     this.isDragging = false;
     this.userInteracting = false;
+    this.boundaryAccum = 0;
     this.keys.clear();
     const el = this.canvas;
     el.removeEventListener('pointerdown', this._onPointerDown);
+    el.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -10142,8 +11590,10 @@ class UniverseCamera {
   }
 
   _onPointerDown(e) {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
     this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
     this.userInteracting = true;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
@@ -10156,8 +11606,16 @@ class UniverseCamera {
     const dy = e.clientY - this.lastY;
     this.lastX = e.clientX;
     this.lastY = e.clientY;
-    this.targetTheta -= dx * 0.0052;
-    this.targetPhi = Math.max(0.06, Math.min(Math.PI - 0.06, this.targetPhi - dy * 0.0052));
+    if (this.dragMode === 'pan') {
+      const panScale = this.distance * 0.00145;
+      const b = this.basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * panScale;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * panScale;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * panScale;
+    } else {
+      this.targetTheta -= dx * 0.0052;
+      this.targetPhi = Math.max(0.06, Math.min(Math.PI - 0.06, this.targetPhi - dy * 0.0052));
+    }
   }
 
   _onPointerUp() {
@@ -10168,7 +11626,18 @@ class UniverseCamera {
   _onWheel(e) {
     e.preventDefault();
     const factor = Math.exp(e.deltaY * 0.00125);
-    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance * factor));
+    const nextDist = this.targetDistance * factor;
+    if (nextDist <= this.minDistance * 1.02 && e.deltaY < 0 && this.onScaleBoundary) {
+      this.targetDistance = this.minDistance;
+      this.boundaryAccum = Math.min(0, this.boundaryAccum) + e.deltaY;
+      if (this.boundaryAccum <= -180) {
+        this.boundaryAccum = 0;
+        this.onScaleBoundary('in');
+      }
+      return;
+    }
+    this.boundaryAccum = 0;
+    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, nextDist));
   }
 
   _onTouchStart(e) {
@@ -10203,6 +11672,7 @@ class UniverseCamera {
 
   flyTo(dist, theta, phi) {
     if (dist !== undefined) this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, dist));
+    this.targetPanOffset.fill(0);
     if (phi !== undefined) this.targetPhi = phi;
     if (theta !== undefined) {
       let diff = ((theta - this.targetTheta + Math.PI) % (2 * Math.PI)) - Math.PI;
@@ -10238,9 +11708,13 @@ class UniverseCamera {
     this.phi += (this.targetPhi - this.phi) * damp;
 
     const focusDamp = 1.0 - Math.exp(-7.0 * dt);
-    this.focusPos[0] += (targetWorldPos[0] - this.focusPos[0]) * focusDamp;
-    this.focusPos[1] += (targetWorldPos[1] - this.focusPos[1]) * focusDamp;
-    this.focusPos[2] += (targetWorldPos[2] - this.focusPos[2]) * focusDamp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * focusDamp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * focusDamp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * focusDamp;
+
+    this.focusPos[0] += (targetWorldPos[0] + this.panOffset[0] - this.focusPos[0]) * focusDamp;
+    this.focusPos[1] += (targetWorldPos[1] + this.panOffset[1] - this.focusPos[1]) * focusDamp;
+    this.focusPos[2] += (targetWorldPos[2] + this.panOffset[2] - this.focusPos[2]) * focusDamp;
 
     const sinPhi = Math.sin(this.phi);
     const cosPhi = Math.cos(this.phi);
@@ -10536,6 +12010,30 @@ const UNIVERSE_CONTROLS = {
   ],
 };
 
+const CONSTELLATION_TABS = [
+  { id: 'sky',    label: '天球与星座' },
+  { id: 'optics', label: '光学设置' },
+];
+
+const CONSTELLATION_CONTROLS = {
+  sky: [
+    { type: 'toggle', key: 'showGrid',        label: '天球赤道经纬网与黄道线' },
+    { type: 'toggle', key: 'showStarNames',   label: '显示亮星中文名与光年距离' },
+    { type: 'toggle', key: 'showLabels',      label: '显示天球星座名称标签' },
+    { type: 'button', action: 'toggle3dDepth',label: '✦ 一键展开 / 还原 3D 光年景深' },
+    { type: 'slider', key: 'starDepth',       label: '恒星真实 3D 光年景深',       min: 0.0,  max: 1.0,  step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'lineBrightness',  label: '星座连线亮度 (Lines)',       min: 0.0,  max: 1.60, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'milkyWayGlow',    label: '天球银河背景亮度',           min: 0.0,  max: 1.80, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '星空缓慢巡航 (Auto-Pan)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.60, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: '星光 HDR 辉光 (Bloom)',      min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.20, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
 const SOLAR_CONTROLS = {
   system: [
     { type: 'toggle', key: 'showOrbits',      label: '显示行星与卫星轨道线' },
@@ -10666,10 +12164,12 @@ class UIController {
     // Rebuild parameter drawer tabs & controls for the active scene
     const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS
       : sceneId === 'solarsystem' ? SOLAR_TABS
+      : sceneId === 'constellations' ? CONSTELLATION_TABS
       : sceneId === 'galaxy' ? GALAXY_TABS
       : UNIVERSE_TABS;
     const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS
       : sceneId === 'solarsystem' ? SOLAR_CONTROLS
+      : sceneId === 'constellations' ? CONSTELLATION_CONTROLS
       : sceneId === 'galaxy' ? GALAXY_CONTROLS
       : UNIVERSE_CONTROLS;
     this.activeTab = tabs[0].id;
@@ -10686,24 +12186,30 @@ class UIController {
       const p = PRESETS[scene.activePresetId];
       document.getElementById('preset-subtitle').textContent = p ? p.subtitle : meta.summary;
       document.getElementById('controls-hint').innerHTML =
-        '<span>拖拽旋转视角</span> · <span>滚轮缩放</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+        '<span>左键旋转</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>H 纯净影院</span>';
     } else if (sceneId === 'solarsystem') {
       this._buildSolarDock(scene.getPrimaryBodies(), scene.focusedId);
       this.updateSolarFocusUI(scene.getFocusedBodyInfo());
       document.getElementById('controls-hint').innerHTML =
-        '<span>点击天体聚焦</span> · <span>滚轮放大看表面</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+        '<span>左键旋转</span> · <span>中键平移</span> · <span>滚轮放大看表面 / 拉远跃迁银河系</span>';
+    } else if (sceneId === 'constellations') {
+      moonDock.style.display = 'none';
+      this._buildConstellationsDock(scene.getConstellations(), scene.selectedId);
+      this.updateConstellationUI(scene.getSelectedConstellation(), scene.state.starDepth);
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键观星</span> · <span>中键平移</span> · <span>滚轮调视场 / 拉远跃迁银河系</span>';
     } else if (sceneId === 'galaxy') {
       moonDock.style.display = 'none';
       this._buildGalaxyDock(scene.getLandmarks(), scene.focusedId);
       this.updateGalaxyLandmarkUI(scene.getFocusedLandmark());
       document.getElementById('controls-hint').innerHTML =
-        '<span>拖拽 360° 环绕银河</span> · <span>滚轮穿梭旋臂</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放可无缝切换太阳系 / 宇宙网</span>';
     } else {
       moonDock.style.display = 'none';
       this._buildUniverseDock(scene.getStops(), scene.focusedId);
       this.updateUniverseStopUI(scene.getFocusedStop());
       document.getElementById('controls-hint').innerHTML =
-        '<span>滚轮跨越 930 亿光年</span> · <span>拖拽 360° 俯瞰宇宙网</span> · <span>H 纯净影院</span>';
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮拉近可无缝进入银河系</span>';
     }
 
     this.syncFromState();
@@ -10953,6 +12459,68 @@ class UIController {
     document.getElementById('btn-solar-overview').textContent = '宇宙网全景';
   }
 
+  _buildConstellationsDock(constellations, selectedId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    constellations.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${c.id === selectedId ? 'active' : ''}`;
+      btn.dataset.constellation = c.id;
+      btn.textContent = c.name.replace(/\s*\([^)]*\)/, '');
+      btn.title = `${c.name} (${c.enName}) · ${c.season}`;
+      btn.addEventListener('click', () => {
+        this.cb.onSelectConstellation(c.id);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  updateConstellationUI(c, starDepth = 0) {
+    if (this.activeSceneId !== 'constellations' || !c) return;
+
+    document.getElementById('preset-subtitle').textContent =
+      `${c.name} · ${c.enName} (${c.latin}) · ${c.season}`;
+
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.constellation === c.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    const is3d = starDepth > 0.1;
+    card.classList.toggle('is-surface-active', is3d);
+
+    document.getElementById('sc-title').textContent = `${c.name} · ${c.enName}`;
+    document.getElementById('sc-badge').textContent = c.season;
+    document.getElementById('sc-desc').textContent = c.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '最亮主星';
+      stats[1].querySelector('span').textContent = '恒星真实距离';
+      stats[2].querySelector('span').textContent = '代表深空天体';
+      stats[3].querySelector('span').textContent = 'IAU 缩写 / 季节';
+    }
+    document.getElementById('sc-temp').textContent = c.brightest;
+    document.getElementById('sc-diam').textContent = c.span;
+    document.getElementById('sc-atmos').textContent = c.deepSky;
+    document.getElementById('sc-period').textContent = `${c.latin} · ${c.season}`;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = is3d ? '✦ 还原地球天球视角' : '✦ 展开 3D 真实光年景深';
+    primaryBtn.classList.toggle('active', is3d);
+    document.getElementById('btn-solar-overview').textContent = '切换至银河系';
+  }
+
+  showScaleToast(text) {
+    const el = document.getElementById('scale-warp-toast');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => el.classList.remove('show'), 2300);
+  }
+
   updateSolarFocusUI(info) {
     if (this.activeSceneId !== 'solarsystem' || !info) return;
     const { body, moons, isSurfaceView, parentBody } = info;
@@ -11165,6 +12733,17 @@ const COSMIC_ATLAS = [
     icon: '☀',
     accent: '#5fb8ff',
     summary: '太阳、八大行星、主要卫星与主小行星带实时轨道演进，放大任意天体可深入近轨表面程序化模拟。',
+  },
+  {
+    id: 'constellations',
+    name: '星座星图',
+    enName: 'CONSTELLATIONS',
+    badge: 'J2000 · 3D STAR DEPTH',
+    category: '实测天球与星图百科',
+    status: 'active',
+    icon: '☆',
+    accent: '#f7c96e',
+    summary: '基于真实 J2000 天球坐标收录 16 座经典星座（猎户、北斗、北极星、天狼星、夏季大三角、黄道与南十字），支持一键展开恒星真实光年 3D 景深。',
   },
   {
     id: 'galaxy',

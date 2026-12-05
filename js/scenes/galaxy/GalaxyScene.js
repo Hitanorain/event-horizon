@@ -23,17 +23,20 @@ const QUALITY_SCALE = {
 };
 
 export class GalaxyScene {
-  constructor(gl, canvas, postProcessor, onLandmarkChange) {
+  constructor(gl, canvas, postProcessor, onLandmarkChange, onScaleWarp = null) {
     this.id = 'galaxy';
     this.gl = gl;
     this.canvas = canvas;
     this.post = postProcessor;
     this.onLandmarkChange = onLandmarkChange;
+    this.onScaleWarp = onScaleWarp;
 
     this.state = { ...GALAXY_DEFAULT_STATE };
     this.simTime = 0;
     this.focusedId = 'overview';
-    this.camera = new GalaxyCamera(canvas);
+    this.camera = new GalaxyCamera(canvas, (dir) => {
+      if (this.onScaleWarp) this.onScaleWarp('galaxy', dir, this.focusedId);
+    });
 
     this._initGL();
     this._createLabelsDOM();
@@ -332,27 +335,7 @@ export class GalaxyScene {
     gl.bindVertexArray(this.starsMesh.vao);
     gl.drawArrays(gl.POINTS, bgStars, drawCount - bgStars);
 
-    // -------------------------------------------------------------------------
-    // 6. Solar System Pulsing Locator Reticle ("You Are Here" on Orion Spur)
-    // -------------------------------------------------------------------------
-    if (this.state.showLandmarks) {
-      const solarPos = this.getLandmarkWorldPos(LANDMARK_BY_ID.solar);
-      const distSolar = Math.hypot(
-        solarPos[0] - camEye[0],
-        solarPos[1] - camEye[1],
-        solarPos[2] - camEye[2]
-      );
-      gl.useProgram(this.programs.beacon);
-      gl.uniformMatrix4fv(bu.uViewProj, false, vp);
-      gl.uniform3f(bu.uCamRight, basis[0], basis[1], basis[2]);
-      gl.uniform3f(bu.uCamUp, basis[3], basis[4], basis[5]);
-      gl.uniform3f(bu.uWorldPos, solarPos[0], solarPos[1], solarPos[2]);
-      gl.uniform1f(bu.uSize, Math.max(1.2, Math.min(4.8, distSolar * 0.042)));
-      gl.uniform1i(bu.uBeaconType, 1);
-      gl.uniform1f(bu.uTime, realTime);
-      gl.bindVertexArray(this.beaconVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
+    // Solar System location is marked cleanly via its floating text label (no oversized reticle ring)
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);

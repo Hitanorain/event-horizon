@@ -3,9 +3,10 @@
 import { vec3, v3Sub, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply } from '../../math.js';
 
 export class SolarSystemCamera {
-  constructor(canvas, onClickPick) {
+  constructor(canvas, onClickPick, onScaleBoundary = null) {
     this.canvas = canvas;
     this.onClickPick = onClickPick;
+    this.onScaleBoundary = onScaleBoundary;
     this.active = false;
 
     this.distance = 178.0;
@@ -30,12 +31,18 @@ export class SolarSystemCamera {
     this.relViewProj = new Float32Array(16); // Camera-centered ViewProj (eye at 0,0,0)
 
     this.isDragging = false;
+    this.dragMode = 'orbit'; // 'orbit' | 'pan'
     this.dragDist = 0;
     this.lastX = 0;
     this.lastY = 0;
     this.pinchDist = 0;
     this.userInteracting = false;
     this.keys = new Set();
+
+    // Smooth camera pan offset (middle-mouse drag or Shift+Left drag)
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+    this.boundaryAccum = 0;
 
     this._onPointerDown = this._onPointerDown.bind(this);
     this._onPointerMove = this._onPointerMove.bind(this);
@@ -46,6 +53,7 @@ export class SolarSystemCamera {
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
   }
 
   attach() {
@@ -53,6 +61,7 @@ export class SolarSystemCamera {
     this.active = true;
     const el = this.canvas;
     el.addEventListener('pointerdown', this._onPointerDown);
+    el.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
@@ -69,9 +78,11 @@ export class SolarSystemCamera {
     this.active = false;
     this.isDragging = false;
     this.userInteracting = false;
+    this.boundaryAccum = 0;
     this.keys.clear();
     const el = this.canvas;
     el.removeEventListener('pointerdown', this._onPointerDown);
+    el.removeEventListener('mousedown', this._onMouseDown);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -84,8 +95,10 @@ export class SolarSystemCamera {
   }
 
   _onPointerDown(e) {
-    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
     this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
     this.userInteracting = true;
     this.dragDist = 0;
     this.lastX = e.clientX;
@@ -101,12 +114,20 @@ export class SolarSystemCamera {
     this.lastX = e.clientX;
     this.lastY = e.clientY;
 
-    this.targetTheta -= dx * 0.0052;
-    this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0052));
+    if (this.dragMode === 'pan') {
+      const panScale = this.distance * 0.00145;
+      const b = this.basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * panScale;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * panScale;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * panScale;
+    } else {
+      this.targetTheta -= dx * 0.0052;
+      this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0052));
+    }
   }
 
   _onPointerUp(e) {
-    if (this.isDragging && this.dragDist < 6 && e.type === 'pointerup' && this.onClickPick) {
+    if (this.isDragging && this.dragMode === 'orbit' && this.dragDist < 6 && e.type === 'pointerup' && this.onClickPick) {
       this.onClickPick(e.clientX, e.clientY);
     }
     this.isDragging = false;
@@ -116,7 +137,18 @@ export class SolarSystemCamera {
   _onWheel(e) {
     e.preventDefault();
     const factor = Math.exp(e.deltaY * 0.00115);
-    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, this.targetDistance * factor));
+    const nextDist = this.targetDistance * factor;
+    if (nextDist >= this.maxDistance * 0.985 && e.deltaY > 0 && this.onScaleBoundary) {
+      this.targetDistance = this.maxDistance;
+      this.boundaryAccum += e.deltaY;
+      if (this.boundaryAccum >= 180) {
+        this.boundaryAccum = 0;
+        this.onScaleBoundary('out');
+      }
+      return;
+    }
+    this.boundaryAccum = 0;
+    this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, nextDist));
   }
 
   _onTouchStart(e) {
@@ -151,9 +183,9 @@ export class SolarSystemCamera {
 
   flyToDistance(dist, phi = null, theta = null) {
     this.targetDistance = Math.max(this.minDistance, Math.min(this.maxDistance, dist));
+    this.targetPanOffset.fill(0);
     if (phi !== null) this.targetPhi = phi;
     if (theta !== null) {
-      // Shortest angular path around 2*PI so camera never spins wildly
       let diff = ((theta - this.targetTheta + Math.PI) % (2 * Math.PI)) - Math.PI;
       if (diff < -Math.PI) diff += 2 * Math.PI;
       this.targetTheta += diff;
@@ -193,11 +225,15 @@ export class SolarSystemCamera {
     this.theta += (this.targetTheta - this.theta) * damp;
     this.phi += (this.targetPhi - this.phi) * damp;
 
-    // Smoothly track moving target planet
+    // Smoothly track moving target planet + middle-mouse pan offset
     const focusDamp = 1.0 - Math.exp(-9.5 * dt);
-    this.focusPos[0] += (targetWorldPos[0] - this.focusPos[0]) * focusDamp;
-    this.focusPos[1] += (targetWorldPos[1] - this.focusPos[1]) * focusDamp;
-    this.focusPos[2] += (targetWorldPos[2] - this.focusPos[2]) * focusDamp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * focusDamp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * focusDamp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * focusDamp;
+
+    this.focusPos[0] += (targetWorldPos[0] + this.panOffset[0] - this.focusPos[0]) * focusDamp;
+    this.focusPos[1] += (targetWorldPos[1] + this.panOffset[1] - this.focusPos[1]) * focusDamp;
+    this.focusPos[2] += (targetWorldPos[2] + this.panOffset[2] - this.focusPos[2]) * focusDamp;
 
     const sinPhi = Math.sin(this.phi);
     const cosPhi = Math.cos(this.phi);

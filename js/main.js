@@ -3,6 +3,7 @@
 import { HDRPostProcessor } from './postprocess.js';
 import { BlackHoleScene } from './scenes/blackhole/BlackHoleScene.js';
 import { SolarSystemScene } from './scenes/solarsystem/SolarSystemScene.js';
+import { ConstellationsScene } from './scenes/constellations/ConstellationsScene.js';
 import { GalaxyScene } from './scenes/galaxy/GalaxyScene.js';
 import { UniverseScene } from './scenes/universe/UniverseScene.js';
 import { CosmicAudio } from './audio.js';
@@ -29,6 +30,65 @@ function boot() {
     return;
   }
 
+  let lastScaleWarpMs = 0;
+  let ui = null;
+  let activeSceneId = 'blackhole';
+  let activeScene = null;
+
+  function switchScene(sceneId) {
+    if (!scenes[sceneId] || sceneId === activeSceneId) return;
+    activeScene.unmount();
+    activeSceneId = sceneId;
+    activeScene = scenes[sceneId];
+    activeScene.mount();
+    ui.bindScene(sceneId, activeScene);
+  }
+
+  // Seamless scroll-zoom cosmic scale transitions:
+  // Solar System <-> Milky Way <-> Observable Universe (plus Milky Way Core Sgr A* -> Black Hole!)
+  function handleScaleWarp(fromScene, dir, focusedId) {
+    const now = performance.now();
+    if (now - lastScaleWarpMs < 1300) return; // Cooldown prevents trackpad double-jumps
+    lastScaleWarpMs = now;
+
+    if (fromScene === 'solarsystem' && dir === 'out') {
+      switchScene('galaxy');
+      scenes.galaxy.focusLandmark('solar');
+      scenes.galaxy.camera.distance = 18;
+      scenes.galaxy.camera.targetDistance = 26;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 太阳系 → 银河系（猎户支臂）');
+    } else if (fromScene === 'constellations' && dir === 'out') {
+      switchScene('galaxy');
+      scenes.galaxy.focusLandmark('solar');
+      scenes.galaxy.camera.distance = 20;
+      scenes.galaxy.camera.targetDistance = 42;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 天球星座 → 银河系');
+    } else if (fromScene === 'galaxy' && dir === 'out') {
+      switchScene('universe');
+      scenes.universe.focusStop('localgroup');
+      scenes.universe.camera.distance = 16;
+      scenes.universe.camera.targetDistance = 30;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 银河系 → 可观测宇宙（本星系群）');
+    } else if (fromScene === 'galaxy' && dir === 'in') {
+      if (focusedId === 'core') {
+        switchScene('blackhole');
+        ui.showScaleToast('✦ 深入银心人马座 A* → 黑洞事件视界');
+      } else {
+        switchScene('solarsystem');
+        scenes.solarsystem.focusBody('sun', false);
+        scenes.solarsystem.camera.distance = 360;
+        scenes.solarsystem.camera.targetDistance = 210;
+        ui.showScaleToast('✦ 跨尺度缩放跃迁 · 银河系 → 太阳系');
+      }
+    } else if (fromScene === 'universe' && dir === 'in') {
+      switchScene('galaxy');
+      scenes.galaxy.focusLandmark('overview');
+      scenes.galaxy.camera.distance = 175;
+      scenes.galaxy.camera.targetDistance = 112;
+      ui.showScaleToast('✦ 跨尺度缩放跃迁 · 可观测宇宙 → 银河系');
+    }
+  }
+
   let post;
   let scenes;
   try {
@@ -39,17 +99,22 @@ function boot() {
         if (ui && activeSceneId === 'solarsystem') {
           ui.updateSolarFocusUI(scenes.solarsystem.getFocusedBodyInfo());
         }
-      }),
+      }, handleScaleWarp),
+      constellations: new ConstellationsScene(gl, canvas, post, (c) => {
+        if (ui && activeSceneId === 'constellations') {
+          ui.updateConstellationUI(c, scenes.constellations.state.starDepth);
+        }
+      }, handleScaleWarp),
       galaxy: new GalaxyScene(gl, canvas, post, (lm) => {
         if (ui && activeSceneId === 'galaxy') {
           ui.updateGalaxyLandmarkUI(lm);
         }
-      }),
+      }, handleScaleWarp),
       universe: new UniverseScene(gl, canvas, post, (st) => {
         if (ui && activeSceneId === 'universe') {
           ui.updateUniverseStopUI(st);
         }
-      }),
+      }, handleScaleWarp),
     };
   } catch (err) {
     console.error(err);
@@ -61,17 +126,12 @@ function boot() {
   }
 
   const audio = new CosmicAudio();
-  let activeSceneId = 'blackhole';
-  let activeScene = scenes[activeSceneId];
+  activeSceneId = 'blackhole';
+  activeScene = scenes[activeSceneId];
 
-  const ui = new UIController({
+  ui = new UIController({
     onSwitchScene(sceneId) {
-      if (!scenes[sceneId] || sceneId === activeSceneId) return;
-      activeScene.unmount();
-      activeSceneId = sceneId;
-      activeScene = scenes[sceneId];
-      activeScene.mount();
-      ui.bindScene(sceneId, activeScene);
+      switchScene(sceneId);
     },
 
     onSelectBlackHolePreset(presetId) {
@@ -89,6 +149,11 @@ function boot() {
       s.focusBody(bodyId, skim);
     },
 
+    onSelectConstellation(constId) {
+      if (activeSceneId !== 'constellations') return;
+      scenes.constellations.selectConstellation(constId);
+    },
+
     onFocusGalaxyLandmark(landmarkId) {
       if (activeSceneId !== 'galaxy') return;
       scenes.galaxy.focusLandmark(landmarkId);
@@ -99,9 +164,14 @@ function boot() {
       scenes.universe.focusStop(stopId);
     },
 
-    onParamChange() {
+    onParamChange(key) {
       if (activeSceneId === 'blackhole') {
         scenes.blackhole.cancelTween();
+      } else if (activeSceneId === 'constellations' && key === 'starDepth') {
+        ui.updateConstellationUI(
+          scenes.constellations.getSelectedConstellation(),
+          scenes.constellations.state.starDepth
+        );
       }
     },
 
@@ -115,12 +185,23 @@ function boot() {
         ui.syncFromState();
       } else if (action === 'solarOverview') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSystemOverview();
+        else if (activeSceneId === 'constellations') switchScene('galaxy');
         else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('overview');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('cosmicweb');
       } else if (action === 'surfaceSkim') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSurfaceInspection();
-        else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
+        else if (activeSceneId === 'constellations') {
+          const cs = scenes.constellations;
+          cs.state.starDepth = cs.state.starDepth > 0.1 ? 0.0 : 1.0;
+          ui.syncFromState();
+          ui.updateConstellationUI(cs.getSelectedConstellation(), cs.state.starDepth);
+        } else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('localgroup');
+      } else if (action === 'toggle3dDepth' && activeSceneId === 'constellations') {
+        const cs = scenes.constellations;
+        cs.state.starDepth = cs.state.starDepth > 0.1 ? 0.0 : 1.0;
+        ui.syncFromState();
+        ui.updateConstellationUI(cs.getSelectedConstellation(), cs.state.starDepth);
       } else if (action === 'galaxySolar' && activeSceneId === 'galaxy') {
         scenes.galaxy.focusLandmark('solar');
       } else if (action === 'uniLaniakea' && activeSceneId === 'universe') {

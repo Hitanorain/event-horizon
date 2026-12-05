@@ -108,6 +108,30 @@ const UNIVERSE_CONTROLS = {
   ],
 };
 
+const CONSTELLATION_TABS = [
+  { id: 'sky',    label: '天球与星座' },
+  { id: 'optics', label: '光学设置' },
+];
+
+const CONSTELLATION_CONTROLS = {
+  sky: [
+    { type: 'toggle', key: 'showGrid',        label: '天球赤道经纬网与黄道线' },
+    { type: 'toggle', key: 'showStarNames',   label: '显示亮星中文名与光年距离' },
+    { type: 'toggle', key: 'showLabels',      label: '显示天球星座名称标签' },
+    { type: 'button', action: 'toggle3dDepth',label: '✦ 一键展开 / 还原 3D 光年景深' },
+    { type: 'slider', key: 'starDepth',       label: '恒星真实 3D 光年景深',       min: 0.0,  max: 1.0,  step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'lineBrightness',  label: '星座连线亮度 (Lines)',       min: 0.0,  max: 1.60, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'milkyWayGlow',    label: '天球银河背景亮度',           min: 0.0,  max: 1.80, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '星空缓慢巡航 (Auto-Pan)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.60, max: 1.80, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: '星光 HDR 辉光 (Bloom)',      min: 0.0,  max: 1.40, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.20, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
 const SOLAR_CONTROLS = {
   system: [
     { type: 'toggle', key: 'showOrbits',      label: '显示行星与卫星轨道线' },
@@ -238,10 +262,12 @@ export class UIController {
     // Rebuild parameter drawer tabs & controls for the active scene
     const tabs = sceneId === 'blackhole' ? BLACKHOLE_TABS
       : sceneId === 'solarsystem' ? SOLAR_TABS
+      : sceneId === 'constellations' ? CONSTELLATION_TABS
       : sceneId === 'galaxy' ? GALAXY_TABS
       : UNIVERSE_TABS;
     const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS
       : sceneId === 'solarsystem' ? SOLAR_CONTROLS
+      : sceneId === 'constellations' ? CONSTELLATION_CONTROLS
       : sceneId === 'galaxy' ? GALAXY_CONTROLS
       : UNIVERSE_CONTROLS;
     this.activeTab = tabs[0].id;
@@ -258,24 +284,30 @@ export class UIController {
       const p = PRESETS[scene.activePresetId];
       document.getElementById('preset-subtitle').textContent = p ? p.subtitle : meta.summary;
       document.getElementById('controls-hint').innerHTML =
-        '<span>拖拽旋转视角</span> · <span>滚轮缩放</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+        '<span>左键旋转</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>H 纯净影院</span>';
     } else if (sceneId === 'solarsystem') {
       this._buildSolarDock(scene.getPrimaryBodies(), scene.focusedId);
       this.updateSolarFocusUI(scene.getFocusedBodyInfo());
       document.getElementById('controls-hint').innerHTML =
-        '<span>点击天体聚焦</span> · <span>滚轮放大看表面</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+        '<span>左键旋转</span> · <span>中键平移</span> · <span>滚轮放大看表面 / 拉远跃迁银河系</span>';
+    } else if (sceneId === 'constellations') {
+      moonDock.style.display = 'none';
+      this._buildConstellationsDock(scene.getConstellations(), scene.selectedId);
+      this.updateConstellationUI(scene.getSelectedConstellation(), scene.state.starDepth);
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键观星</span> · <span>中键平移</span> · <span>滚轮调视场 / 拉远跃迁银河系</span>';
     } else if (sceneId === 'galaxy') {
       moonDock.style.display = 'none';
       this._buildGalaxyDock(scene.getLandmarks(), scene.focusedId);
       this.updateGalaxyLandmarkUI(scene.getFocusedLandmark());
       document.getElementById('controls-hint').innerHTML =
-        '<span>拖拽 360° 环绕银河</span> · <span>滚轮穿梭旋臂</span> · <span>WASD 漫游</span> · <span>H 纯净影院</span>';
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放可无缝切换太阳系 / 宇宙网</span>';
     } else {
       moonDock.style.display = 'none';
       this._buildUniverseDock(scene.getStops(), scene.focusedId);
       this.updateUniverseStopUI(scene.getFocusedStop());
       document.getElementById('controls-hint').innerHTML =
-        '<span>滚轮跨越 930 亿光年</span> · <span>拖拽 360° 俯瞰宇宙网</span> · <span>H 纯净影院</span>';
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮拉近可无缝进入银河系</span>';
     }
 
     this.syncFromState();
@@ -523,6 +555,68 @@ export class UIController {
     primaryBtn.textContent = st.id === 'localgroup' ? '✦ 已在本星系群 (M31)' : '✦ 深入本星系群 (M31)';
     primaryBtn.classList.toggle('active', st.id === 'localgroup');
     document.getElementById('btn-solar-overview').textContent = '宇宙网全景';
+  }
+
+  _buildConstellationsDock(constellations, selectedId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    constellations.forEach((c) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${c.id === selectedId ? 'active' : ''}`;
+      btn.dataset.constellation = c.id;
+      btn.textContent = c.name.replace(/\s*\([^)]*\)/, '');
+      btn.title = `${c.name} (${c.enName}) · ${c.season}`;
+      btn.addEventListener('click', () => {
+        this.cb.onSelectConstellation(c.id);
+      });
+      bar.appendChild(btn);
+    });
+  }
+
+  updateConstellationUI(c, starDepth = 0) {
+    if (this.activeSceneId !== 'constellations' || !c) return;
+
+    document.getElementById('preset-subtitle').textContent =
+      `${c.name} · ${c.enName} (${c.latin}) · ${c.season}`;
+
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.constellation === c.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    const is3d = starDepth > 0.1;
+    card.classList.toggle('is-surface-active', is3d);
+
+    document.getElementById('sc-title').textContent = `${c.name} · ${c.enName}`;
+    document.getElementById('sc-badge').textContent = c.season;
+    document.getElementById('sc-desc').textContent = c.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '最亮主星';
+      stats[1].querySelector('span').textContent = '恒星真实距离';
+      stats[2].querySelector('span').textContent = '代表深空天体';
+      stats[3].querySelector('span').textContent = 'IAU 缩写 / 季节';
+    }
+    document.getElementById('sc-temp').textContent = c.brightest;
+    document.getElementById('sc-diam').textContent = c.span;
+    document.getElementById('sc-atmos').textContent = c.deepSky;
+    document.getElementById('sc-period').textContent = `${c.latin} · ${c.season}`;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = is3d ? '✦ 还原地球天球视角' : '✦ 展开 3D 真实光年景深';
+    primaryBtn.classList.toggle('active', is3d);
+    document.getElementById('btn-solar-overview').textContent = '切换至银河系';
+  }
+
+  showScaleToast(text) {
+    const el = document.getElementById('scale-warp-toast');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => el.classList.remove('show'), 2300);
   }
 
   updateSolarFocusUI(info) {
