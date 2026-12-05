@@ -156,6 +156,85 @@ const SOLAR_CONTROLS = {
   ],
 };
 
+const PULSAR_TABS = [
+  { id: 'magneto', label: '脉冲星磁层' },
+  { id: 'optics',  label: '光学设置' },
+];
+
+const PULSAR_CONTROLS = {
+  magneto: [
+    { type: 'button', action: 'alignPulsarBeam', label: '✦ 对齐灯塔扫射视角 (观测脉冲峰值)' },
+    { type: 'slider', key: 'spinSpeed',       label: '视觉自转速率 (Spin)',        min: 0.05, max: 3.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'obliquity',       label: '磁轴倾角 α (Obliquity)',     min: 0,    max: 80,  step: 1,    fmt: (v) => `${Math.round(v)}°` },
+    { type: 'slider', key: 'beamIntensity',   label: '同步辐射灯塔光束 (Beams)',    min: 0.0,  max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'fieldDensity',    label: '3D 磁偶极子力线亮度',         min: 0.0,  max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'nebulaIntensity', label: '脉冲星风星云环 (PWN)',       min: 0.0,  max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.8, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.6, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.5, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
+const NEBULA_TABS = [
+  { id: 'volume', label: '星云与波段' },
+  { id: 'optics', label: '光学设置' },
+];
+
+const NEBULA_CONTROLS = {
+  volume: [
+    {
+      type: 'segmented',
+      key: 'palette',
+      label: '多波段光谱渲染 (Spectral Band)',
+      options: [
+        { value: 0, label: 'Hubble SHO' },
+        { value: 1, label: 'Hα / O-III' },
+        { value: 2, label: 'JWST 红外' },
+      ],
+    },
+    { type: 'slider', key: 'density',         label: '星际气体光学密度 (Density)', min: 0.35, max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'turbulence',      label: '冲击波丝状湍流 (Turbulence)',min: 0.45, max: 1.8, step: 0.02, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'ionization',      label: '紫外电离发光强度',           min: 0.35, max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'expansionSpeed',  label: '星云膨胀流动速率',           min: 0.0,  max: 3.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.8, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.5, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.3, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
+const TDE_TABS = [
+  { id: 'tde',    label: '潮汐撕裂演化' },
+  { id: 'optics', label: '光学设置' },
+];
+
+const TDE_CONTROLS = {
+  tde: [
+    { type: 'toggle', key: 'autoPlay',        label: '自动循环演进撕裂过程' },
+    { type: 'toggle', key: 'showRocheRing',   label: '显示洛希极限边界 (Roche Limit)' },
+    { type: 'button', action: 'replayTDE',    label: '✦ 从头重播撕裂全过程' },
+    { type: 'slider', key: 'phase',           label: '演化时间轴 (手动拖动定格)',   min: 0.0,  max: 1.0,   step: 0.005, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'timeScale',       label: '演进播放速率 (Time Scale)',   min: 0.1,  max: 2.5,   step: 0.05,  fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'tidalStretch',    label: '潮汐拉伸剪切强度',            min: 0.55, max: 1.8,   step: 0.02,  fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'starTemp',        label: '恒星等离子体温度 (Temp)',     min: 2800, max: 20000, step: 100,   fmt: (v) => `${Math.round(v).toLocaleString()} K` },
+    { type: 'slider', key: 'shockGlow',       label: '近心点激波闪耀 (Shock)',      min: 0.0,  max: 2.0,   step: 0.02,  fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.8,   step: 0.02,  fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.5,   step: 0.02,  fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.4,   step: 0.02,  fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
 export class UIController {
   constructor(callbacks) {
     this.cb = callbacks;
@@ -182,7 +261,8 @@ export class UIController {
       const btn = document.createElement('button');
       btn.className = 'scene-pill';
       btn.dataset.scene = item.id;
-      btn.innerHTML = `<span class="scene-pill-icon">${item.icon}</span><span>${item.name}</span>`;
+      btn.title = `${item.name} · ${item.enName}`;
+      btn.innerHTML = `<span class="scene-pill-icon">${item.icon}</span><span>${item.shortName || item.name}</span>`;
       btn.addEventListener('click', () => this.cb.onSwitchScene(item.id));
       bar.appendChild(btn);
     }
@@ -190,8 +270,8 @@ export class UIController {
     const atlasBtn = document.createElement('button');
     atlasBtn.className = 'scene-pill atlas-open-btn';
     atlasBtn.id = 'btn-open-atlas';
-    atlasBtn.innerHTML = '<span>✦ 天体图谱</span>';
-    atlasBtn.title = '查看已上线与规划中的天体模拟场景';
+    atlasBtn.innerHTML = '<span>✦ 图谱</span>';
+    atlasBtn.title = '查看全部天体物理模拟场景图谱';
     atlasBtn.addEventListener('click', () => this.toggleAtlasModal(true));
     bar.appendChild(atlasBtn);
   }
@@ -264,12 +344,18 @@ export class UIController {
       : sceneId === 'solarsystem' ? SOLAR_TABS
       : sceneId === 'constellations' ? CONSTELLATION_TABS
       : sceneId === 'galaxy' ? GALAXY_TABS
-      : UNIVERSE_TABS;
+      : sceneId === 'universe' ? UNIVERSE_TABS
+      : sceneId === 'pulsar' ? PULSAR_TABS
+      : sceneId === 'nebula' ? NEBULA_TABS
+      : TDE_TABS;
     const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS
       : sceneId === 'solarsystem' ? SOLAR_CONTROLS
       : sceneId === 'constellations' ? CONSTELLATION_CONTROLS
       : sceneId === 'galaxy' ? GALAXY_CONTROLS
-      : UNIVERSE_CONTROLS;
+      : sceneId === 'universe' ? UNIVERSE_CONTROLS
+      : sceneId === 'pulsar' ? PULSAR_CONTROLS
+      : sceneId === 'nebula' ? NEBULA_CONTROLS
+      : TDE_CONTROLS;
     this.activeTab = tabs[0].id;
     this._rebuildDrawer(tabs, specMap);
 
@@ -302,12 +388,30 @@ export class UIController {
       this.updateGalaxyLandmarkUI(scene.getFocusedLandmark());
       document.getElementById('controls-hint').innerHTML =
         '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放可无缝切换太阳系 / 宇宙网</span>';
-    } else {
+    } else if (sceneId === 'universe') {
       moonDock.style.display = 'none';
       this._buildUniverseDock(scene.getStops(), scene.focusedId);
       this.updateUniverseStopUI(scene.getFocusedStop());
       document.getElementById('controls-hint').innerHTML =
         '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮拉近可无缝进入银河系</span>';
+    } else if (sceneId === 'pulsar') {
+      moonDock.style.display = 'none';
+      this._buildPulsarDock(scene.getPresets(), scene.activePresetId);
+      this.updatePulsarUI(scene.getActivePreset());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>Space 暂停</span>';
+    } else if (sceneId === 'nebula') {
+      moonDock.style.display = 'none';
+      this._buildNebulaDock(scene.getPresets(), scene.activePresetId);
+      this.updateNebulaUI(scene.getActivePreset());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键穿行 3D 星云</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>右侧切换多波段光谱</span>';
+    } else {
+      moonDock.style.display = 'none';
+      this._buildTDEDock(scene.getPresets(), scene.activePresetId);
+      this.updateTDEUI(scene.getActivePreset());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>右侧时间轴可拖动定格任意瞬间</span>';
     }
 
     this.syncFromState();
@@ -383,6 +487,28 @@ export class UIController {
           });
           pane.appendChild(group);
           this.controls.set(spec.key, { type: 'slider', input, valEl, fmt: spec.fmt });
+        } else if (spec.type === 'segmented') {
+          const sGroup = document.createElement('div');
+          sGroup.className = 'quality-group';
+          const btnsHtml = spec.options
+            .map((opt) => `<button data-seg-val="${opt.value}">${opt.label}</button>`)
+            .join('');
+          sGroup.innerHTML = `
+            <span class="control-label">${spec.label}</span>
+            <div class="segmented-control">${btnsHtml}</div>
+          `;
+          const buttons = Array.from(sGroup.querySelectorAll('button'));
+          buttons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const raw = btn.dataset.segVal;
+              const parsed = Number.isNaN(Number(raw)) ? raw : Number(raw);
+              this.activeState[spec.key] = parsed;
+              buttons.forEach((b) => b.classList.toggle('active', b === btn));
+              this.cb.onParamChange(spec.key, parsed);
+            });
+          });
+          pane.appendChild(sGroup);
+          this.controls.set(spec.key, { type: 'segmented', buttons });
         } else if (spec.type === 'quality') {
           const qGroup = document.createElement('div');
           qGroup.className = 'quality-group';
@@ -611,6 +737,146 @@ export class UIController {
     document.getElementById('btn-solar-overview').textContent = '切换至银河系';
   }
 
+  _buildPulsarDock(presets, activeId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    presets.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${p.id === activeId ? 'active' : ''}`;
+      btn.dataset.pulsar = p.id;
+      btn.textContent = p.name;
+      btn.title = `${p.name} · ${p.zhName}`;
+      btn.addEventListener('click', () => this.cb.onSelectPulsarPreset(p.id));
+      bar.appendChild(btn);
+    });
+  }
+
+  updatePulsarUI(p) {
+    if (this.activeSceneId !== 'pulsar' || !p) return;
+    document.getElementById('preset-subtitle').textContent = `${p.name} · ${p.zhName}`;
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.pulsar === p.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.remove('is-surface-active');
+    document.getElementById('sc-title').textContent = p.name;
+    document.getElementById('sc-badge').textContent = p.badge;
+    document.getElementById('sc-desc').textContent = p.facts.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '自转周期';
+      stats[1].querySelector('span').textContent = '表面磁场强度';
+      stats[2].querySelector('span').textContent = '星体尺度';
+      stats[3].querySelector('span').textContent = '距离与方位';
+    }
+    document.getElementById('sc-temp').textContent = p.facts.period;
+    document.getElementById('sc-diam').textContent = p.facts.bfield;
+    document.getElementById('sc-atmos').textContent = p.facts.radius;
+    document.getElementById('sc-period').textContent = p.facts.distance;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = '✦ 对齐灯塔脉冲扫射视角';
+    primaryBtn.classList.remove('active');
+    document.getElementById('btn-solar-overview').textContent = '重置视角';
+  }
+
+  _buildNebulaDock(presets, activeId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    presets.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${p.id === activeId ? 'active' : ''}`;
+      btn.dataset.nebula = p.id;
+      btn.textContent = p.name;
+      btn.title = `${p.name} · ${p.zhName}`;
+      btn.addEventListener('click', () => this.cb.onSelectNebulaPreset(p.id));
+      bar.appendChild(btn);
+    });
+  }
+
+  updateNebulaUI(p) {
+    if (this.activeSceneId !== 'nebula' || !p) return;
+    document.getElementById('preset-subtitle').textContent = `${p.name} · ${p.zhName}`;
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.nebula === p.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.remove('is-surface-active');
+    document.getElementById('sc-title').textContent = p.name;
+    document.getElementById('sc-badge').textContent = p.badge;
+    document.getElementById('sc-desc').textContent = p.facts.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '星云类型';
+      stats[1].querySelector('span').textContent = '物理尺度';
+      stats[2].querySelector('span').textContent = '能源机制';
+      stats[3].querySelector('span').textContent = '距离与星座';
+    }
+    document.getElementById('sc-temp').textContent = p.facts.type;
+    document.getElementById('sc-diam').textContent = p.facts.diameter;
+    document.getElementById('sc-atmos').textContent = p.facts.engine;
+    document.getElementById('sc-period').textContent = p.facts.distance;
+
+    const palLabels = ['Hubble SHO', '自然 Hα / O-III', 'JWST 红外'];
+    const curPal = palLabels[Math.round(this.activeState?.palette || 0)] || palLabels[0];
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = `✦ 切换波段 · 当前 ${curPal}`;
+    primaryBtn.classList.remove('active');
+    document.getElementById('btn-solar-overview').textContent = '重置视角';
+  }
+
+  _buildTDEDock(presets, activeId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    presets.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${p.id === activeId ? 'active' : ''}`;
+      btn.dataset.tde = p.id;
+      btn.textContent = p.name;
+      btn.title = `${p.name} · ${p.zhName}`;
+      btn.addEventListener('click', () => this.cb.onSelectTDEPreset(p.id));
+      bar.appendChild(btn);
+    });
+  }
+
+  updateTDEUI(p) {
+    if (this.activeSceneId !== 'tde' || !p) return;
+    document.getElementById('preset-subtitle').textContent = `${p.name} · ${p.zhName}`;
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tde === p.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.add('is-surface-active');
+    document.getElementById('sc-title').textContent = p.name;
+    document.getElementById('sc-badge').textContent = p.badge;
+    document.getElementById('sc-desc').textContent = p.facts.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '被撕裂恒星';
+      stats[1].querySelector('span').textContent = '中心黑洞质量';
+      stats[2].querySelector('span').textContent = '物质最终命运';
+      stats[3].querySelector('span').textContent = '高能辐射特征';
+    }
+    document.getElementById('sc-temp').textContent = p.facts.star;
+    document.getElementById('sc-diam').textContent = p.facts.bhMass;
+    document.getElementById('sc-atmos').textContent = p.facts.fate;
+    document.getElementById('sc-period').textContent = p.facts.peakLum;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = '✦ 从头重播潮汐撕裂全过程';
+    primaryBtn.classList.remove('active');
+    document.getElementById('btn-solar-overview').textContent = '重置视角';
+  }
+
   showScaleToast(text) {
     const el = document.getElementById('scale-warp-toast');
     if (!el) return;
@@ -693,6 +959,24 @@ export class UIController {
     });
   }
 
+  syncSingleControl(key) {
+    if (!this.activeState) return;
+    const ctrl = this.controls.get(key);
+    const val = this.activeState[key];
+    if (!ctrl || val === undefined) return;
+    if (ctrl.type === 'slider') {
+      ctrl.input.value = val;
+      ctrl.valEl.textContent = ctrl.fmt(val);
+      this._updateRangeFill(ctrl.input);
+    } else if (ctrl.type === 'toggle') {
+      ctrl.input.checked = !!val;
+    } else if (ctrl.type === 'segmented') {
+      ctrl.buttons.forEach((b) => {
+        b.classList.toggle('active', String(val) === b.dataset.segVal);
+      });
+    }
+  }
+
   syncFromState() {
     if (!this.activeState) return;
     for (const [key, ctrl] of this.controls.entries()) {
@@ -704,6 +988,10 @@ export class UIController {
         this._updateRangeFill(ctrl.input);
       } else if (ctrl.type === 'toggle') {
         ctrl.input.checked = !!val;
+      } else if (ctrl.type === 'segmented') {
+        ctrl.buttons.forEach((b) => {
+          b.classList.toggle('active', String(val) === b.dataset.segVal);
+        });
       }
     }
     this._syncQualityButtons();

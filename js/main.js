@@ -6,6 +6,9 @@ import { SolarSystemScene } from './scenes/solarsystem/SolarSystemScene.js';
 import { ConstellationsScene } from './scenes/constellations/ConstellationsScene.js';
 import { GalaxyScene } from './scenes/galaxy/GalaxyScene.js';
 import { UniverseScene } from './scenes/universe/UniverseScene.js';
+import { PulsarScene } from './scenes/pulsar/PulsarScene.js';
+import { NebulaScene } from './scenes/nebula/NebulaScene.js';
+import { TDEScene } from './scenes/tde/TDEScene.js';
 import { CosmicAudio } from './audio.js';
 import { UIController } from './ui.js';
 
@@ -115,6 +118,29 @@ function boot() {
           ui.updateUniverseStopUI(st);
         }
       }, handleScaleWarp),
+      pulsar: new PulsarScene(gl, canvas, post, (p) => {
+        if (ui && activeSceneId === 'pulsar') {
+          ui.updatePulsarUI(p);
+          ui.syncFromState();
+        }
+      }),
+      nebula: new NebulaScene(gl, canvas, post, (p) => {
+        if (ui && activeSceneId === 'nebula') {
+          ui.updateNebulaUI(p);
+          ui.syncFromState();
+        }
+      }),
+      tde: new TDEScene(gl, canvas, post, (p) => {
+        if (ui && activeSceneId === 'tde') {
+          ui.updateTDEUI(p);
+          ui.syncFromState();
+        }
+      }, () => {
+        if (ui && activeSceneId === 'tde') {
+          ui.syncSingleControl('phase');
+          ui.syncSingleControl('autoPlay');
+        }
+      }),
     };
   } catch (err) {
     console.error(err);
@@ -164,6 +190,21 @@ function boot() {
       scenes.universe.focusStop(stopId);
     },
 
+    onSelectPulsarPreset(presetId) {
+      if (activeSceneId !== 'pulsar') return;
+      scenes.pulsar.selectPreset(presetId);
+    },
+
+    onSelectNebulaPreset(presetId) {
+      if (activeSceneId !== 'nebula') return;
+      scenes.nebula.selectPreset(presetId);
+    },
+
+    onSelectTDEPreset(presetId) {
+      if (activeSceneId !== 'tde') return;
+      scenes.tde.selectPreset(presetId);
+    },
+
     onParamChange(key) {
       if (activeSceneId === 'blackhole') {
         scenes.blackhole.cancelTween();
@@ -172,6 +213,11 @@ function boot() {
           scenes.constellations.getSelectedConstellation(),
           scenes.constellations.state.starDepth
         );
+      } else if (activeSceneId === 'nebula' && key === 'palette') {
+        ui.updateNebulaUI(scenes.nebula.getActivePreset());
+      } else if (activeSceneId === 'tde' && key === 'phase') {
+        scenes.tde.state.autoPlay = false;
+        ui.syncSingleControl('autoPlay');
       }
     },
 
@@ -188,6 +234,9 @@ function boot() {
         else if (activeSceneId === 'constellations') switchScene('galaxy');
         else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('overview');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('cosmicweb');
+        else if (activeSceneId === 'pulsar' || activeSceneId === 'nebula' || activeSceneId === 'tde') {
+          activeScene.resetCamera();
+        }
       } else if (action === 'surfaceSkim') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSurfaceInspection();
         else if (activeSceneId === 'constellations') {
@@ -197,6 +246,26 @@ function boot() {
           ui.updateConstellationUI(cs.getSelectedConstellation(), cs.state.starDepth);
         } else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('localgroup');
+        else if (activeSceneId === 'pulsar') {
+          const ps = scenes.pulsar;
+          ps.targetPhi = Math.max(0.18, (ps.state.obliquity * Math.PI) / 180);
+          ps.targetDistance = 36.0;
+          ps.targetPanOffset.fill(0);
+        } else if (activeSceneId === 'nebula') {
+          const ns = scenes.nebula;
+          ns.state.palette = (Math.round(ns.state.palette) + 1) % 3;
+          ui.syncSingleControl('palette');
+          ui.updateNebulaUI(ns.getActivePreset());
+        } else if (activeSceneId === 'tde') {
+          scenes.tde.replayDisruption();
+        }
+      } else if (action === 'alignPulsarBeam' && activeSceneId === 'pulsar') {
+        const ps = scenes.pulsar;
+        ps.targetPhi = Math.max(0.18, (ps.state.obliquity * Math.PI) / 180);
+        ps.targetDistance = 36.0;
+        ps.targetPanOffset.fill(0);
+      } else if (action === 'replayTDE' && activeSceneId === 'tde') {
+        scenes.tde.replayDisruption();
       } else if (action === 'toggle3dDepth' && activeSceneId === 'constellations') {
         const cs = scenes.constellations;
         cs.state.starDepth = cs.state.starDepth > 0.1 ? 0.0 : 1.0;

@@ -161,7 +161,7 @@ body.cinema-mode .restore-hud-btn:hover {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
   margin-left: 0;
   padding: 3px;
   border-radius: 999px;
@@ -175,14 +175,15 @@ body.cinema-mode .restore-hud-btn:hover {
 .scene-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
+  gap: 4px;
+  padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: rgba(220, 228, 245, 0.72);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -1313,6 +1314,9 @@ const { SolarSystemScene } = __require("js/scenes/solarsystem/SolarSystemScene.j
 const { ConstellationsScene } = __require("js/scenes/constellations/ConstellationsScene.js");
 const { GalaxyScene } = __require("js/scenes/galaxy/GalaxyScene.js");
 const { UniverseScene } = __require("js/scenes/universe/UniverseScene.js");
+const { PulsarScene } = __require("js/scenes/pulsar/PulsarScene.js");
+const { NebulaScene } = __require("js/scenes/nebula/NebulaScene.js");
+const { TDEScene } = __require("js/scenes/tde/TDEScene.js");
 const { CosmicAudio } = __require("js/audio.js");
 const { UIController } = __require("js/ui.js");
 
@@ -1422,6 +1426,29 @@ function boot() {
           ui.updateUniverseStopUI(st);
         }
       }, handleScaleWarp),
+      pulsar: new PulsarScene(gl, canvas, post, (p) => {
+        if (ui && activeSceneId === 'pulsar') {
+          ui.updatePulsarUI(p);
+          ui.syncFromState();
+        }
+      }),
+      nebula: new NebulaScene(gl, canvas, post, (p) => {
+        if (ui && activeSceneId === 'nebula') {
+          ui.updateNebulaUI(p);
+          ui.syncFromState();
+        }
+      }),
+      tde: new TDEScene(gl, canvas, post, (p) => {
+        if (ui && activeSceneId === 'tde') {
+          ui.updateTDEUI(p);
+          ui.syncFromState();
+        }
+      }, () => {
+        if (ui && activeSceneId === 'tde') {
+          ui.syncSingleControl('phase');
+          ui.syncSingleControl('autoPlay');
+        }
+      }),
     };
   } catch (err) {
     console.error(err);
@@ -1471,6 +1498,21 @@ function boot() {
       scenes.universe.focusStop(stopId);
     },
 
+    onSelectPulsarPreset(presetId) {
+      if (activeSceneId !== 'pulsar') return;
+      scenes.pulsar.selectPreset(presetId);
+    },
+
+    onSelectNebulaPreset(presetId) {
+      if (activeSceneId !== 'nebula') return;
+      scenes.nebula.selectPreset(presetId);
+    },
+
+    onSelectTDEPreset(presetId) {
+      if (activeSceneId !== 'tde') return;
+      scenes.tde.selectPreset(presetId);
+    },
+
     onParamChange(key) {
       if (activeSceneId === 'blackhole') {
         scenes.blackhole.cancelTween();
@@ -1479,6 +1521,11 @@ function boot() {
           scenes.constellations.getSelectedConstellation(),
           scenes.constellations.state.starDepth
         );
+      } else if (activeSceneId === 'nebula' && key === 'palette') {
+        ui.updateNebulaUI(scenes.nebula.getActivePreset());
+      } else if (activeSceneId === 'tde' && key === 'phase') {
+        scenes.tde.state.autoPlay = false;
+        ui.syncSingleControl('autoPlay');
       }
     },
 
@@ -1495,6 +1542,9 @@ function boot() {
         else if (activeSceneId === 'constellations') switchScene('galaxy');
         else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('overview');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('cosmicweb');
+        else if (activeSceneId === 'pulsar' || activeSceneId === 'nebula' || activeSceneId === 'tde') {
+          activeScene.resetCamera();
+        }
       } else if (action === 'surfaceSkim') {
         if (activeSceneId === 'solarsystem') scenes.solarsystem.enterSurfaceInspection();
         else if (activeSceneId === 'constellations') {
@@ -1504,6 +1554,26 @@ function boot() {
           ui.updateConstellationUI(cs.getSelectedConstellation(), cs.state.starDepth);
         } else if (activeSceneId === 'galaxy') scenes.galaxy.focusLandmark('solar');
         else if (activeSceneId === 'universe') scenes.universe.focusStop('localgroup');
+        else if (activeSceneId === 'pulsar') {
+          const ps = scenes.pulsar;
+          ps.targetPhi = Math.max(0.18, (ps.state.obliquity * Math.PI) / 180);
+          ps.targetDistance = 36.0;
+          ps.targetPanOffset.fill(0);
+        } else if (activeSceneId === 'nebula') {
+          const ns = scenes.nebula;
+          ns.state.palette = (Math.round(ns.state.palette) + 1) % 3;
+          ui.syncSingleControl('palette');
+          ui.updateNebulaUI(ns.getActivePreset());
+        } else if (activeSceneId === 'tde') {
+          scenes.tde.replayDisruption();
+        }
+      } else if (action === 'alignPulsarBeam' && activeSceneId === 'pulsar') {
+        const ps = scenes.pulsar;
+        ps.targetPhi = Math.max(0.18, (ps.state.obliquity * Math.PI) / 180);
+        ps.targetDistance = 36.0;
+        ps.targetPanOffset.fill(0);
+      } else if (action === 'replayTDE' && activeSceneId === 'tde') {
+        scenes.tde.replayDisruption();
       } else if (action === 'toggle3dDepth' && activeSceneId === 'constellations') {
         const cs = scenes.constellations;
         cs.state.starDepth = cs.state.starDepth > 0.1 ? 0.0 : 1.0;
@@ -11766,6 +11836,2405 @@ exports.UniverseCamera = UniverseCamera;
 
 };
 
+__modules["js/scenes/pulsar/PulsarScene.js"] = function(exports, __require) {
+// 3D Pulsar Magnetosphere & Neutron Star Scene
+// Features: Spinning Neutron Star, Tilted 3D Dipole Field Lines, Twin Relativistic Lighthouse Beams,
+// Chandra X-ray Pulsar Wind Nebula Torus, Live Beam-Sweep Pulse Detection & Middle-Mouse Pan!
+
+const { FULLSCREEN_VERT } = __require("js/shaders/common.js");
+const { createProgram, cacheUniforms } = __require("js/postprocess.js");
+const { vec3, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply, mat4FromTRS } = __require("js/math.js");
+const { createSphereMesh } = __require("js/scenes/solarsystem/geometry.js");
+const { SKYBOX_FRAG } = __require("js/scenes/solarsystem/shaders.js");
+const { PULSAR_DEFAULT_STATE, PULSAR_PRESETS } = __require("js/scenes/pulsar/data.js");
+const { createDipoleFieldLines, createBeamConesMesh, createWindNebulaParticles, NEUTRON_STAR_VERT, NEUTRON_STAR_FRAG, FIELD_LINE_VERT, FIELD_LINE_FRAG, BEAM_CONE_VERT, BEAM_CONE_FRAG, PWN_VERT, PWN_FRAG } = __require("js/scenes/pulsar/shaders.js");
+
+const QUALITY_SCALE = {
+  performance: { scale: 0.72, maxDpr: 1.0 },
+  high:        { scale: 0.95, maxDpr: 1.5 },
+  ultra:       { scale: 1.00, maxDpr: 2.0 },
+};
+
+class PulsarScene {
+  constructor(gl, canvas, postProcessor, onPresetChange) {
+    this.id = 'pulsar';
+    this.gl = gl;
+    this.canvas = canvas;
+    this.post = postProcessor;
+    this.onPresetChange = onPresetChange;
+
+    this.state = { ...PULSAR_DEFAULT_STATE, ...PULSAR_PRESETS.crab.params };
+    this.activePresetId = 'crab';
+    this.simTime = 0;
+    this.spinAngle = 0;
+    this.pulseSignal = 0; // 0..1 live lighthouse sweep intensity hitting the camera!
+
+    // Smooth 3D orbit + middle-mouse pan camera
+    this.distance = 44.0;
+    this.targetDistance = 44.0;
+    this.theta = 0.55;
+    this.targetTheta = 0.55;
+    this.phi = 1.14;
+    this.targetPhi = 1.14;
+    this.fov = 46;
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+    this.worldEye = vec3(0, 16, 40);
+    this.basis = new Float32Array(9);
+    this.viewMat = new Float32Array(16);
+    this.projMat = new Float32Array(16);
+    this.viewProj = new Float32Array(16);
+
+    this.active = false;
+    this.isDragging = false;
+    this.dragMode = 'orbit';
+    this.lastX = 0;
+    this.lastY = 0;
+    this.keys = new Set();
+
+    this._onPointerDown = this._onPointerDown.bind(this);
+    this._onPointerMove = this._onPointerMove.bind(this);
+    this._onPointerUp = this._onPointerUp.bind(this);
+    this._onWheel = this._onWheel.bind(this);
+    this._onKeyDown = this._onKeyDown.bind(this);
+    this._onKeyUp = this._onKeyUp.bind(this);
+    this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
+
+    this._initGL();
+  }
+
+  _initGL() {
+    const gl = this.gl;
+    this.programs = {
+      sky:   createProgram(gl, FULLSCREEN_VERT, SKYBOX_FRAG),
+      star:  createProgram(gl, NEUTRON_STAR_VERT, NEUTRON_STAR_FRAG),
+      field: createProgram(gl, FIELD_LINE_VERT, FIELD_LINE_FRAG),
+      beam:  createProgram(gl, BEAM_CONE_VERT, BEAM_CONE_FRAG),
+      pwn:   createProgram(gl, PWN_VERT, PWN_FRAG),
+    };
+    this.uniforms = {};
+    for (const [k, p] of Object.entries(this.programs)) {
+      this.uniforms[k] = cacheUniforms(gl, p);
+    }
+
+    this.sphereMesh = createSphereMesh(gl, 40, 64);
+    this.fieldMesh = createDipoleFieldLines(gl);
+    this.beamMesh = createBeamConesMesh(gl, 48, 24);
+    this.pwnMesh = createWindNebulaParticles(gl, 24000);
+  }
+
+  selectPreset(presetId) {
+    const p = PULSAR_PRESETS[presetId];
+    if (!p) return;
+    this.activePresetId = presetId;
+    Object.assign(this.state, p.params);
+    if (this.onPresetChange) this.onPresetChange(p);
+  }
+
+  getActivePreset() {
+    return PULSAR_PRESETS[this.activePresetId] || PULSAR_PRESETS.crab;
+  }
+
+  getPresets() {
+    return Object.values(PULSAR_PRESETS);
+  }
+
+  mount() {
+    if (!this.active) {
+      this.active = true;
+      const el = this.canvas;
+      el.addEventListener('pointerdown', this._onPointerDown);
+      el.addEventListener('mousedown', this._onMouseDown);
+      window.addEventListener('pointermove', this._onPointerMove);
+      window.addEventListener('pointerup', this._onPointerUp);
+      window.addEventListener('pointercancel', this._onPointerUp);
+      el.addEventListener('wheel', this._onWheel, { passive: false });
+      el.addEventListener('contextmenu', this._onContextMenu);
+      window.addEventListener('keydown', this._onKeyDown);
+      window.addEventListener('keyup', this._onKeyUp);
+    }
+    this.resize(window.innerWidth, window.innerHeight);
+    if (this.onPresetChange) this.onPresetChange(this.getActivePreset());
+  }
+
+  unmount() {
+    if (this.active) {
+      this.active = false;
+      this.isDragging = false;
+      this.keys.clear();
+      const el = this.canvas;
+      el.removeEventListener('pointerdown', this._onPointerDown);
+      el.removeEventListener('mousedown', this._onMouseDown);
+      window.removeEventListener('pointermove', this._onPointerMove);
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('pointercancel', this._onPointerUp);
+      el.removeEventListener('wheel', this._onWheel);
+      el.removeEventListener('contextmenu', this._onContextMenu);
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+    }
+  }
+
+  _onPointerDown(e) {
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
+    this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    try { this.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+
+  _onPointerMove(e) {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastX;
+    const dy = e.clientY - this.lastY;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    if (this.dragMode === 'pan') {
+      const s = this.distance * 0.00145;
+      const b = this.basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * s;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * s;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * s;
+    } else {
+      this.targetTheta -= dx * 0.0052;
+      this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0052));
+    }
+  }
+
+  _onPointerUp() {
+    this.isDragging = false;
+  }
+
+  _onWheel(e) {
+    e.preventDefault();
+    this.targetDistance = Math.max(9.0, Math.min(130.0, this.targetDistance * Math.exp(e.deltaY * 0.0011)));
+  }
+
+  _onKeyDown(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    this.keys.add(e.code);
+  }
+
+  _onKeyUp(e) {
+    this.keys.delete(e.code);
+  }
+
+  resetCamera() {
+    this.targetDistance = 44.0;
+    this.targetPhi = 1.14;
+    this.targetPanOffset.fill(0);
+  }
+
+  resize(cssWidth, cssHeight) {
+    const q = QUALITY_SCALE[this.state.quality] || QUALITY_SCALE.high;
+    const dpr = Math.min(window.devicePixelRatio || 1, q.maxDpr);
+    const dispDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dispW = Math.max(2, Math.floor(cssWidth * dispDpr));
+    const dispH = Math.max(2, Math.floor(cssHeight * dispDpr));
+    const renW = Math.max(2, Math.floor(cssWidth * dpr * q.scale));
+    const renH = Math.max(2, Math.floor(cssHeight * dpr * q.scale));
+    this.canvas.width = dispW;
+    this.canvas.height = dispH;
+    this.post.resize(renW, renH, dispW, dispH);
+  }
+
+  update(rawDt, wallDt) {
+    if (!this.state.paused) {
+      this.simTime += rawDt;
+      this.spinAngle += rawDt * 2.6 * this.state.spinSpeed;
+    }
+
+    const rotSpd = 1.1 * wallDt;
+    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) this.targetTheta -= rotSpd;
+    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) this.targetTheta += rotSpd;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) this.targetPhi = Math.max(0.08, this.targetPhi - rotSpd * 0.8);
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) this.targetPhi = Math.min(Math.PI - 0.08, this.targetPhi + rotSpd * 0.8);
+    if (this.state.autoOrbit && !this.isDragging && !this.state.paused) {
+      this.targetTheta += this.state.autoOrbitSpeed * wallDt;
+    }
+
+    const damp = 1.0 - Math.exp(-7.5 * wallDt);
+    this.distance += (this.targetDistance - this.distance) * damp;
+    this.theta += (this.targetTheta - this.theta) * damp;
+    this.phi += (this.targetPhi - this.phi) * damp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * damp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * damp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * damp;
+
+    const sp = Math.sin(this.phi), cp = Math.cos(this.phi);
+    const st = Math.sin(this.theta), ct = Math.cos(this.theta);
+    this.worldEye[0] = this.panOffset[0] + this.distance * sp * st;
+    this.worldEye[1] = this.panOffset[1] + this.distance * cp;
+    this.worldEye[2] = this.panOffset[2] + this.distance * sp * ct;
+
+    const aspect = this.canvas.width / Math.max(this.canvas.height, 1);
+    mat4Perspective(this.projMat, (this.fov * Math.PI) / 180, aspect, 0.2, 800.0);
+    mat4LookAt(this.viewMat, this.worldEye, this.panOffset, [0, 1, 0]);
+    mat4Multiply(this.viewProj, this.projMat, this.viewMat);
+
+    const fwd = v3Normalize(vec3(), [
+      this.panOffset[0] - this.worldEye[0],
+      this.panOffset[1] - this.worldEye[1],
+      this.panOffset[2] - this.worldEye[2],
+    ]);
+    const right = v3Normalize(vec3(), [-fwd[2], 0, fwd[0]]);
+    if (Math.hypot(right[0], right[1], right[2]) < 1e-4) { right[0] = 1; right[1] = 0; right[2] = 0; }
+    const up = [
+      right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+    this.basis[0] = right[0]; this.basis[1] = right[1]; this.basis[2] = right[2];
+    this.basis[3] = up[0];    this.basis[4] = up[1];    this.basis[5] = up[2];
+    this.basis[6] = fwd[0];   this.basis[7] = fwd[1];   this.basis[8] = fwd[2];
+
+    // Compute live lighthouse beam alignment with observer line-of-sight!
+    const obRad = (this.state.obliquity * Math.PI) / 180;
+    const magAxisX = Math.sin(obRad) * Math.cos(this.spinAngle);
+    const magAxisY = Math.cos(obRad);
+    const magAxisZ = Math.sin(obRad) * Math.sin(this.spinAngle);
+    const camDir = v3Normalize(vec3(), this.worldEye);
+    const align = Math.abs(magAxisX * camDir[0] + magAxisY * camDir[1] + magAxisZ * camDir[2]);
+    this.pulseSignal = Math.pow(Math.max(0, (align - 0.84) / 0.16), 2.5);
+  }
+
+  // Build rotation matrix: tilt magnetic axis by obliquity around Z, THEN spin around world Y!
+  _buildMagnetModel(out, scale = 1.0) {
+    const ob = (this.state.obliquity * Math.PI) / 180;
+    const cy = Math.cos(this.spinAngle), sy = Math.sin(this.spinAngle);
+    const ct = Math.cos(ob), st = Math.sin(ob);
+    // R = Ry(spin) * Rz(obliquity) -> local +Y magnetic pole precesses around world +Y spin axis!
+    const r00 = cy * ct, r01 = -cy * st, r02 = sy;
+    const r10 = st,      r11 = ct,       r12 = 0;
+    const r20 = -sy * ct, r21 = sy * st, r22 = cy;
+
+    out[0] = r00 * scale; out[1] = r10 * scale; out[2] = r20 * scale; out[3] = 0;
+    out[4] = r01 * scale; out[5] = r11 * scale; out[6] = r21 * scale; out[7] = 0;
+    out[8] = r02 * scale; out[9] = r12 * scale; out[10] = r22 * scale; out[11] = 0;
+    out[12] = 0; out[13] = 0; out[14] = 0; out[15] = 1;
+    return out;
+  }
+
+  render(realTime) {
+    const gl = this.gl;
+    this.post.beginScenePass();
+
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // 1. Deep-Space Skybox
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.programs.sky);
+    gl.uniform2f(this.uniforms.sky.uResolution, this.post.renderWidth, this.post.renderHeight);
+    gl.uniformMatrix3fv(this.uniforms.sky.uCamBasis, false, this.basis);
+    gl.uniform1f(this.uniforms.sky.uTanHalfFov, Math.tan((this.fov * Math.PI) / 360));
+    gl.bindVertexArray(this.post.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    const magModel = this._buildMagnetModel(new Float32Array(16), 1.0);
+    const starModel = this._buildMagnetModel(new Float32Array(16), 1.45);
+    const normalMat = new Float32Array([
+      magModel[0], magModel[1], magModel[2],
+      magModel[4], magModel[5], magModel[6],
+      magModel[8], magModel[9], magModel[10],
+    ]);
+
+    // 2. Glowing Ultra-Dense Neutron Star (createSphereMesh uses CW outward winding -> cull FRONT keeps outer hemisphere)
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.FRONT);
+    gl.useProgram(this.programs.star);
+    const su = this.uniforms.star;
+    gl.uniformMatrix4fv(su.uModel, false, starModel);
+    gl.uniformMatrix4fv(su.uViewProj, false, this.viewProj);
+    gl.uniformMatrix3fv(su.uNormalMat, false, normalMat);
+    gl.uniform3fv(su.uCamPos, this.worldEye);
+    gl.uniform1f(su.uTime, this.simTime);
+    gl.bindVertexArray(this.sphereMesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.sphereMesh.indexCount, this.sphereMesh.indexType, 0);
+
+    // 3. Chandra-style Pulsar Wind Nebula (PWN) Torus & Spin-Axis X-Ray Jet
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+
+    if (this.state.nebulaIntensity > 0.01) {
+      gl.useProgram(this.programs.pwn);
+      const pu = this.uniforms.pwn;
+      gl.uniformMatrix4fv(pu.uViewProj, false, this.viewProj);
+      gl.uniform3fv(pu.uCamPos, this.worldEye);
+      gl.uniform1f(pu.uTime, this.simTime * (0.6 + 0.5 * this.state.spinSpeed));
+      gl.uniform1f(pu.uViewportHeight, this.post.renderHeight);
+      gl.uniform1f(pu.uNebulaIntensity, this.state.nebulaIntensity);
+      gl.bindVertexArray(this.pwnMesh.vao);
+      gl.drawArrays(gl.POINTS, 0, this.pwnMesh.count);
+    }
+
+    // 4. 3D Precessing Magnetic Dipole Field Lines
+    if (this.state.fieldDensity > 0.01) {
+      gl.useProgram(this.programs.field);
+      const fu = this.uniforms.field;
+      gl.uniformMatrix4fv(fu.uModel, false, magModel);
+      gl.uniformMatrix4fv(fu.uViewProj, false, this.viewProj);
+      gl.uniform1f(fu.uTime, this.simTime);
+      gl.uniform1f(fu.uStrength, this.state.fieldDensity);
+      gl.bindVertexArray(this.fieldMesh.vao);
+      gl.drawArrays(gl.LINES, 0, this.fieldMesh.vertexCount);
+    }
+
+    // 5. Twin Relativistic Synchrotron Lighthouse Beam Cones
+    if (this.state.beamIntensity > 0.01) {
+      gl.useProgram(this.programs.beam);
+      const bu = this.uniforms.beam;
+      gl.uniformMatrix4fv(bu.uModel, false, magModel);
+      gl.uniformMatrix4fv(bu.uViewProj, false, this.viewProj);
+      gl.uniformMatrix3fv(bu.uNormalMat, false, normalMat);
+      gl.uniform1f(bu.uTime, this.simTime);
+      gl.uniform1f(bu.uBeamIntensity, this.state.beamIntensity * (1.0 + 0.65 * this.pulseSignal));
+      gl.bindVertexArray(this.beamMesh.vao);
+      gl.drawElements(gl.TRIANGLES, this.beamMesh.indexCount, gl.UNSIGNED_SHORT, 0);
+    }
+
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+
+    this.post.finishAndComposite(
+      {
+        exposure: this.state.exposure + this.pulseSignal * 0.25,
+        bloomIntensity: this.state.bloomIntensity + this.pulseSignal * 0.35,
+        anamorphicFlare: this.state.anamorphicFlare + this.pulseSignal * 0.45,
+        chromaticAberration: this.state.chromaticAberration,
+        filmGrain: this.state.filmGrain,
+        bloomThreshold: 0.78,
+      },
+      realTime
+    );
+  }
+
+  getTelemetry(fps) {
+    const p = this.getActivePreset();
+    const signalStr = this.pulseSignal > 0.25 ? '● PULSE PEAK' : '○ Scanning';
+    return [
+      { label: '脉冲星目标', value: p.name },
+      { label: '磁轴倾角 α', value: `${Math.round(this.state.obliquity)}°` },
+      { label: '射电脉冲信号', value: signalStr, accent: this.pulseSignal > 0.25 },
+      { label: '表面磁场', value: p.facts.bfield },
+      { label: 'FPS', value: `${Math.round(fps)}` },
+    ];
+  }
+
+  getAudioParams() {
+    return {
+      mass: 0.72 + this.pulseSignal * 0.15,
+      spin: Math.min(0.99, 0.35 + this.state.spinSpeed * 0.3),
+      diskDensity: 0.55 + this.pulseSignal * 0.9,
+      jetIntensity: 0.45 + this.state.beamIntensity * 0.35,
+      camDist: Math.max(8, this.distance * 0.45),
+    };
+  }
+}
+
+exports.PulsarScene = PulsarScene;
+
+};
+
+__modules["js/scenes/pulsar/data.js"] = function(exports, __require) {
+// Pulsar Magnetosphere & Neutron Star Catalog + Presets
+
+const PULSAR_DEFAULT_STATE = {
+  spinSpeed: 1.0,          // Visual rotation speed (slowed from real 30-716 Hz for observation)
+  obliquity: 32,           // Magnetic axis tilt angle alpha relative to spin axis (degrees)
+  beamIntensity: 1.15,     // Twin relativistic synchrotron lighthouse beams brightness
+  fieldDensity: 1.0,       // 3D dipole magnetic field lines brightness
+  nebulaIntensity: 1.0,    // Chandra-style X-ray Pulsar Wind Nebula (PWN) torus & jet
+  paused: false,
+  autoOrbit: true,
+  autoOrbitSpeed: 0.08,
+  exposure: 1.08,
+  bloomIntensity: 0.88,
+  anamorphicFlare: 0.72,
+  chromaticAberration: 0.22,
+  filmGrain: 0.10,
+  quality: 'high',
+};
+
+const PULSAR_PRESETS = {
+  crab: {
+    id: 'crab',
+    name: 'Crab Pulsar',
+    zhName: '蟹状星云脉冲星 (PSR B0531+21)',
+    badge: '30.2 Hz · X-RAY PWN',
+    params: {
+      spinSpeed: 1.0,
+      obliquity: 36,
+      beamIntensity: 1.20,
+      fieldDensity: 1.05,
+      nebulaIntensity: 1.15,
+      exposure: 1.08,
+      bloomIntensity: 0.90,
+      anamorphicFlare: 0.75,
+    },
+    facts: {
+      period: '33.5 ms (每秒自转 30.2 圈)',
+      bfield: '~3.8 × 10¹² Gauss',
+      radius: '~10 km (质量 ~1.4 M☉)',
+      distance: '6,500 ly (Taurus · 金牛座 M1)',
+      desc: '公元 1054 年超新星爆发遗留的年轻中子星。倾斜的磁偶极子驱动两束相对论同步辐射灯塔光束周期扫过宇宙，周围环绕钱德拉 X 射线望远镜拍到的标志性脉冲星风星云环。',
+    },
+  },
+  millisecond: {
+    id: 'millisecond',
+    name: 'PSR J1748 (毫秒脉冲星)',
+    zhName: '极速毫秒脉冲星 (PSR J1748-2446ad)',
+    badge: '716 Hz · MILLISECOND',
+    params: {
+      spinSpeed: 2.35,
+      obliquity: 52,
+      beamIntensity: 1.35,
+      fieldDensity: 0.85,
+      nebulaIntensity: 0.65,
+      exposure: 1.04,
+      bloomIntensity: 0.96,
+      anamorphicFlare: 0.88,
+    },
+    facts: {
+      period: '1.396 ms (每秒狂转 716 圈!)',
+      bfield: '~10⁸ ~ 10⁹ Gauss (吸积再生)',
+      radius: '~16 km (赤道线速度达 24% 光速)',
+      distance: '18,000 ly (Terzan 5 球状星团)',
+      desc: '已知自转最快的脉冲星之一，曾通过吸积伴星物质被「加速再生」至每秒 716 转，大倾角磁轴使双极射电脉冲如高速宇宙灯塔般扫射星空。',
+    },
+  },
+  magnetar: {
+    id: 'magnetar',
+    name: 'SGR 1806 (强磁星)',
+    zhName: '极端强磁星 (Magnetar SGR 1806-20)',
+    badge: '10¹⁵ G · MAGNETAR',
+    params: {
+      spinSpeed: 0.42,
+      obliquity: 22,
+      beamIntensity: 0.85,
+      fieldDensity: 1.55,
+      nebulaIntensity: 1.30,
+      exposure: 1.10,
+      bloomIntensity: 1.05,
+      anamorphicFlare: 0.62,
+    },
+    facts: {
+      period: '7.56 s (强磁制动慢速自转)',
+      bfield: '~10¹⁵ Gauss (宇宙最强磁场)',
+      radius: '~12 km (磁场强度达地球的千万亿倍)',
+      distance: '28,000 ly (Sagittarius · 人马座)',
+      desc: '宇宙中磁场最极端的致密天体，扭曲紧绷的磁力线网络储存着惊人磁能，星震断裂时可释放比太阳十万年辐射总和更猛烈的伽马射线巨耀斑。',
+    },
+  },
+};
+
+exports.PULSAR_DEFAULT_STATE = PULSAR_DEFAULT_STATE;
+exports.PULSAR_PRESETS = PULSAR_PRESETS;
+
+};
+
+__modules["js/scenes/pulsar/shaders.js"] = function(exports, __require) {
+// Procedural 3D Geometry & Shaders for Pulsar Magnetosphere:
+// - Ultra-dense Glowing Neutron Star Crust & Magnetic Polar Hotspots
+// - True 3D Dipole Magnetic Field Lines (r = L * sin^2(theta) closed loops + open polar flux tubes)
+// - Twin Relativistic Synchrotron Lighthouse Cones
+// - Chandra-style Glowing Pulsar Wind Nebula (PWN) Equatorial Torus & Relativistic Plasma Particles
+
+function createDipoleFieldLines(gl) {
+  const verts = [];
+  const meta = []; // (s: 0..1 along field line, lineType: 0=closed dipole / 1=open polar, seed)
+
+  // 3 nested shells of closed magnetic dipole loops (L = 6.5, 11.5, 18.0), 16 azimuthal planes each
+  const shells = [
+    { L: 6.2,  azCount: 14, segs: 44 },
+    { L: 11.2, azCount: 16, segs: 52 },
+    { L: 17.5, azCount: 16, segs: 60 },
+  ];
+
+  let seedCounter = 1;
+  for (const sh of shells) {
+    for (let a = 0; a < sh.azCount; a++) {
+      const phi = (a / sh.azCount) * Math.PI * 2 + sh.L * 0.13;
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      const seed = (seedCounter++ * 17.31) % 100;
+
+      // Theta from near north pole (0.24 rad) to near south pole (PI - 0.24 rad)
+      const thMin = Math.asin(Math.sqrt(Math.min(0.95, 1.45 / sh.L)));
+      const thMax = Math.PI - thMin;
+
+      let prev = null;
+      for (let i = 0; i <= sh.segs; i++) {
+        const s = i / sh.segs;
+        const th = thMin + (thMax - thMin) * s;
+        const st = Math.sin(th);
+        const ct = Math.cos(th);
+        const r = sh.L * st * st;
+
+        // Slight relativistic magnetospheric sweepback twist in phi at large radii
+        const twist = 0.015 * r * Math.sin(th);
+        const p2 = phi - twist;
+        const x = r * st * Math.cos(p2);
+        const y = r * ct;
+        const z = r * st * Math.sin(p2);
+
+        if (prev) {
+          verts.push(prev[0], prev[1], prev[2], x, y, z);
+          meta.push((i - 1) / sh.segs, 0.0, seed, s, 0.0, seed);
+        }
+        prev = [x, y, z];
+      }
+    }
+  }
+
+  // Open polar field lines flaring out from North & South magnetic caps (light cylinder escape!)
+  for (const hemi of [1, -1]) {
+    for (let a = 0; a < 12; a++) {
+      const phi = (a / 12) * Math.PI * 2;
+      const seed = (seedCounter++ * 23.7) % 100;
+      let prev = null;
+      const segs = 24;
+      for (let i = 0; i <= segs; i++) {
+        const s = i / segs;
+        const r = 1.45 + s * 24.0;
+        const flare = 0.12 + Math.pow(s, 1.35) * 0.65;
+        const p2 = phi - s * 0.45;
+        const x = r * Math.sin(flare) * Math.cos(p2);
+        const y = hemi * r * Math.cos(flare);
+        const z = r * Math.sin(flare) * Math.sin(p2);
+        if (prev) {
+          verts.push(prev[0], prev[1], prev[2], x, y, z);
+          meta.push((i - 1) / segs, 1.0, seed, s, 1.0, seed);
+        }
+        prev = [x, y, z];
+      }
+    }
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+
+  const pBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+  const mBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, mBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(meta), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+  gl.bindVertexArray(null);
+  return { vao, vertexCount: verts.length / 3 };
+}
+
+// Twin Relativistic Synchrotron Beam Cones along magnetic +/- Y axis
+function createBeamConesMesh(gl, radialSegs = 48, lengthSegs = 24) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (const hemi of [1, -1]) {
+    const baseIdx = positions.length / 3;
+    for (let j = 0; j <= lengthSegs; j++) {
+      const v = j / lengthSegs; // 0 at magnetic pole -> 1 at outer tip
+      const y = hemi * (1.42 + v * 36.0);
+      const rad = 0.32 + Math.pow(v, 1.18) * 5.2;
+      for (let i = 0; i <= radialSegs; i++) {
+        const u = i / radialSegs;
+        const ang = u * Math.PI * 2;
+        positions.push(Math.cos(ang) * rad, y, Math.sin(ang) * rad);
+        uvs.push(u, v);
+      }
+    }
+    for (let j = 0; j < lengthSegs; j++) {
+      for (let i = 0; i < radialSegs; i++) {
+        const a = baseIdx + j * (radialSegs + 1) + i;
+        const b = a + radialSegs + 1;
+        indices.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const pBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+  const uBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, uBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uvs), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0);
+
+  const iBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  return { vao, indexCount: indices.length };
+}
+
+// Chandra X-ray Style Pulsar Wind Nebula (PWN) Torus & Synchrotron Particle Ring
+function createWindNebulaParticles(gl, count = 24000) {
+  let s = 10540704;
+  const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-7, rand()))) * Math.cos(Math.PI * 2 * rand());
+
+  const polar = new Float32Array(count * 4); // (r, angle, y, speed)
+  const meta = new Float32Array(count * 3);  // (size, brightness, tint)
+
+  for (let i = 0; i < count; i++) {
+    const p = rand();
+    let r, y, ang, spd, size, lum, tint;
+    ang = rand() * Math.PI * 2;
+
+    if (p < 0.76) {
+      // Iconic Crab Pulsar nested equatorial termination shock rings & synchrotron torus!
+      const ringChoice = rand();
+      const baseR = ringChoice < 0.35 ? 11.5 : (ringChoice < 0.72 ? 17.5 : 23.5);
+      r = Math.max(5.5, baseR + gauss() * (ringChoice < 0.35 ? 1.6 : 3.2));
+      y = gauss() * (0.9 + (r - 6.0) * 0.14);
+      spd = 0.85 / Math.pow(r / 10.0, 1.1);
+      size = 1.0 + Math.pow(rand(), 2.6) * 2.8;
+      lum = 0.30 + Math.pow(rand(), 2.2) * 1.45;
+      tint = ringChoice; // 0 = blazing electric cyan inner shock, 1 = deep violet outer torus
+    } else {
+      // Polar spin-axis X-ray jet plume (aligned with spin axis +/- Y, like Chandra Crab image!)
+      const hemi = rand() < 0.5 ? 1 : -1;
+      const h = 4.0 + Math.pow(rand(), 0.85) * 24.0;
+      const jetR = 0.5 + h * 0.10 * Math.abs(gauss());
+      r = jetR;
+      y = hemi * h;
+      spd = 1.4;
+      size = 1.1 + rand() * 2.2;
+      lum = (0.35 + rand() * 1.1) * (1.0 - h / 32.0);
+      tint = 0.15;
+    }
+
+    polar[i * 4 + 0] = r;
+    polar[i * 4 + 1] = ang;
+    polar[i * 4 + 2] = y;
+    polar[i * 4 + 3] = spd;
+
+    meta[i * 3 + 0] = size;
+    meta[i * 3 + 1] = lum;
+    meta[i * 3 + 2] = tint;
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const pBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, polar, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+
+  const mBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, mBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, meta, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  return { vao, count };
+}
+
+// =============================================================================
+// Shaders for Neutron Star, Dipole Field Lines, Relativistic Beams, and PWN Torus
+// =============================================================================
+const NEUTRON_STAR_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+uniform mat3 uNormalMat;
+
+out vec3 vLocalPos;
+out vec3 vWorldPos;
+out vec3 vWorldNorm;
+
+void main() {
+  vLocalPos = normalize(aPos);
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNorm = normalize(uNormalMat * aNorm);
+  gl_Position = uViewProj * wp;
+}
+`;
+
+const NEUTRON_STAR_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vLocalPos;
+in vec3 vWorldPos;
+in vec3 vWorldNorm;
+out vec4 fragColor;
+
+uniform vec3 uCamPos;
+uniform float uTime;
+
+float hash13(vec3 p3) {
+  p3 = fract(p3 * 0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise3(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash13(i+vec3(0,0,0)), hash13(i+vec3(1,0,0)), f.x),
+        mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash13(i+vec3(0,0,1)), hash13(i+vec3(1,0,1)), f.x),
+        mix(hash13(i+vec3(0,1,1)), hash13(i+vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
+}
+
+void main() {
+  vec3 N = normalize(vWorldNorm);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  float ndv = max(dot(N, V), 0.0);
+
+  // Ultra-hot crystalline iron neutron-star crust + blazing magnetic polar caps (+/- local Y!)
+  float crust = noise3(vLocalPos * 10.0 + vec3(uTime * 0.4)) * 0.6 + noise3(vLocalPos * 22.0) * 0.4;
+  float polarCap = smoothstep(0.76, 0.96, abs(vLocalPos.y));
+
+  vec3 surfaceCol = mix(vec3(0.55, 0.78, 1.55), vec3(1.45, 1.75, 2.55), crust);
+  vec3 capCol = vec3(2.8, 2.6, 3.6);
+  vec3 rimCol = vec3(0.45, 0.72, 2.2) * pow(max(1.0 - ndv, 0.0), 2.4) * 1.4;
+
+  vec3 col = mix(surfaceCol, capCol, polarCap) * (0.65 + 0.55 * pow(max(ndv, 1e-4), 0.35)) + rimCol;
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+const FIELD_LINE_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aMeta; // (s, lineType, seed)
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+
+out vec3 vMeta;
+
+void main() {
+  vMeta = aMeta;
+  gl_Position = uViewProj * (uModel * vec4(aPos, 1.0));
+}
+`;
+
+const FIELD_LINE_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vMeta;
+out vec4 fragColor;
+
+uniform float uTime;
+uniform float uStrength;
+
+void main() {
+  if (uStrength <= 0.01) discard;
+  float s = clamp(vMeta.x, 0.0, 1.0);
+  float isOpen = vMeta.y;
+  float seed = vMeta.z;
+
+  // Charged relativistic electron-positron plasma waves racing along magnetic field lines!
+  float wave = fract(uTime * (isOpen > 0.5 ? 1.4 : 0.75) + seed * 0.09);
+  float pulse = exp(-abs(s - wave) * 10.0) * 1.35;
+
+  float endFade = isOpen > 0.5
+    ? smoothstep(0.0, 0.08, s) * smoothstep(1.0, 0.35, s)
+    : smoothstep(0.0, 0.06, s) * smoothstep(1.0, 0.94, s);
+
+  vec3 baseCol = isOpen > 0.5
+    ? vec3(0.48, 0.88, 1.65)
+    : mix(vec3(0.52, 0.34, 1.35), vec3(0.32, 0.78, 1.45), sin(s * 3.14159));
+
+  vec3 col = baseCol * (0.24 + pulse * 0.75) * endFade * uStrength;
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+const BEAM_CONE_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aUv;
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+uniform mat3 uNormalMat;
+
+out vec2 vUv;
+out vec3 vWorldPos;
+out vec3 vLocalDir;
+
+void main() {
+  vUv = aUv;
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vLocalDir = normalize(vec3(aPos.x, 0.0, aPos.z));
+  gl_Position = uViewProj * wp;
+}
+`;
+
+const BEAM_CONE_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+in vec3 vWorldPos;
+in vec3 vLocalDir;
+out vec4 fragColor;
+
+uniform float uTime;
+uniform float uBeamIntensity;
+
+void main() {
+  if (uBeamIntensity <= 0.01) discard;
+  float u = vUv.x;
+  float v = clamp(vUv.y, 0.0, 1.0);
+
+  // High-energy synchrotron plasma shocks surging outward along the twin lighthouse cones
+  float stream1 = 0.65 + 0.35 * sin(v * 26.0 - uTime * 11.0 + u * 6.28318 * 2.0);
+  float stream2 = 0.70 + 0.30 * cos(v * 44.0 - uTime * 16.5 - u * 6.28318 * 3.0);
+  float baseFade = smoothstep(0.0, 0.05, v);
+  float tipFade = pow(1.0 - v, 1.65);
+
+  vec3 innerCol = vec3(1.45, 1.95, 2.85);
+  vec3 outerCol = vec3(0.42, 0.68, 1.95);
+  vec3 col = mix(outerCol, innerCol, exp(-v * 4.2)) * baseFade * tipFade * stream1 * stream2 * uBeamIntensity * 0.62;
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+const PWN_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 aPolar; // (r, angle, y, speed)
+layout(location = 1) in vec3 aMeta;  // (size, lum, tint)
+
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform float uTime;
+uniform float uViewportHeight;
+uniform float uNebulaIntensity;
+
+out vec3 vColor;
+
+void main() {
+  float r = aPolar.x;
+  float ang = aPolar.y + uTime * aPolar.w * 0.45;
+  float y = aPolar.z;
+
+  vec3 wp = vec3(cos(ang) * r, y, sin(ang) * r);
+  gl_Position = uViewProj * vec4(wp, 1.0);
+
+  float dist = max(length(wp - uCamPos), 2.0);
+  gl_PointSize = clamp((aMeta.x * uViewportHeight * 0.14) / dist, 1.2, 11.0);
+
+  // Chandra X-ray synchrotron palette: electric cyan inner termination shock -> violet-magenta outer PWN!
+  vec3 cInner = vec3(0.32, 0.85, 1.55);
+  vec3 cOuter = vec3(0.75, 0.32, 1.38);
+  vec3 col = mix(cInner, cOuter, aMeta.z);
+  vColor = col * aMeta.y * uNebulaIntensity * 0.42;
+}
+`;
+
+const PWN_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vColor;
+out vec4 fragColor;
+
+void main() {
+  vec2 uv = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(uv, uv);
+  if (r2 >= 1.0) discard;
+  float g = exp(-r2 * 5.2) * smoothstep(1.0, 0.3, sqrt(r2));
+  fragColor = vec4(vColor * g, 1.0);
+}
+`;
+
+exports.NEUTRON_STAR_VERT = NEUTRON_STAR_VERT;
+exports.NEUTRON_STAR_FRAG = NEUTRON_STAR_FRAG;
+exports.FIELD_LINE_VERT = FIELD_LINE_VERT;
+exports.FIELD_LINE_FRAG = FIELD_LINE_FRAG;
+exports.BEAM_CONE_VERT = BEAM_CONE_VERT;
+exports.BEAM_CONE_FRAG = BEAM_CONE_FRAG;
+exports.PWN_VERT = PWN_VERT;
+exports.PWN_FRAG = PWN_FRAG;
+exports.createDipoleFieldLines = createDipoleFieldLines;
+exports.createBeamConesMesh = createBeamConesMesh;
+exports.createWindNebulaParticles = createWindNebulaParticles;
+
+};
+
+__modules["js/scenes/nebula/NebulaScene.js"] = function(exports, __require) {
+// 3D Volumetric Raymarched Supernova Remnant & Emission Nebula Scene
+// Supports: Crab Nebula M1, Pillars of Creation M16, Ring Nebula M57 + Hubble/Natural/JWST Palettes + Middle-Mouse Pan
+
+const { FULLSCREEN_VERT } = __require("js/shaders/common.js");
+const { createProgram, cacheUniforms } = __require("js/postprocess.js");
+const { vec3 } = __require("js/math.js");
+const { NEBULA_DEFAULT_STATE, NEBULA_PRESETS } = __require("js/scenes/nebula/data.js");
+const { NEBULA_VOLUMETRIC_FRAG } = __require("js/scenes/nebula/shaders.js");
+
+const QUALITY_CFG = {
+  performance: { scale: 0.62, maxDpr: 1.0, steps: 48 },
+  high:        { scale: 0.85, maxDpr: 1.5, steps: 68 },
+  ultra:       { scale: 1.00, maxDpr: 2.0, steps: 90 },
+};
+
+class NebulaScene {
+  constructor(gl, canvas, postProcessor, onPresetChange) {
+    this.id = 'nebula';
+    this.gl = gl;
+    this.canvas = canvas;
+    this.post = postProcessor;
+    this.onPresetChange = onPresetChange;
+
+    this.state = { ...NEBULA_DEFAULT_STATE, ...NEBULA_PRESETS.crab.params };
+    this.activePresetId = 'crab';
+    this.simTime = 0;
+
+    this.distance = 13.8;
+    this.targetDistance = 13.8;
+    this.theta = 0.45;
+    this.targetTheta = 0.45;
+    this.phi = 1.28;
+    this.targetPhi = 1.28;
+    this.fov = 46;
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+    this._pos = new Float32Array(3);
+    this._basis = new Float32Array(9);
+
+    this.active = false;
+    this.isDragging = false;
+    this.dragMode = 'orbit';
+    this.lastX = 0;
+    this.lastY = 0;
+    this.keys = new Set();
+
+    this._onPointerDown = this._onPointerDown.bind(this);
+    this._onPointerMove = this._onPointerMove.bind(this);
+    this._onPointerUp = this._onPointerUp.bind(this);
+    this._onWheel = this._onWheel.bind(this);
+    this._onKeyDown = this._onKeyDown.bind(this);
+    this._onKeyUp = this._onKeyUp.bind(this);
+    this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
+
+    this.program = createProgram(gl, FULLSCREEN_VERT, NEBULA_VOLUMETRIC_FRAG);
+    this.uniforms = cacheUniforms(gl, this.program);
+  }
+
+  selectPreset(id) {
+    const p = NEBULA_PRESETS[id];
+    if (!p) return;
+    this.activePresetId = id;
+    Object.assign(this.state, p.params);
+    this.targetDistance = p.camDist;
+    this.targetPhi = p.camPhi;
+    this.targetPanOffset.fill(0);
+    if (this.onPresetChange) this.onPresetChange(p);
+  }
+
+  getActivePreset() {
+    return NEBULA_PRESETS[this.activePresetId] || NEBULA_PRESETS.crab;
+  }
+
+  getPresets() {
+    return Object.values(NEBULA_PRESETS);
+  }
+
+  mount() {
+    if (!this.active) {
+      this.active = true;
+      const el = this.canvas;
+      el.addEventListener('pointerdown', this._onPointerDown);
+      el.addEventListener('mousedown', this._onMouseDown);
+      window.addEventListener('pointermove', this._onPointerMove);
+      window.addEventListener('pointerup', this._onPointerUp);
+      window.addEventListener('pointercancel', this._onPointerUp);
+      el.addEventListener('wheel', this._onWheel, { passive: false });
+      el.addEventListener('contextmenu', this._onContextMenu);
+      window.addEventListener('keydown', this._onKeyDown);
+      window.addEventListener('keyup', this._onKeyUp);
+    }
+    this.resize(window.innerWidth, window.innerHeight);
+    if (this.onPresetChange) this.onPresetChange(this.getActivePreset());
+  }
+
+  unmount() {
+    if (this.active) {
+      this.active = false;
+      this.isDragging = false;
+      this.keys.clear();
+      const el = this.canvas;
+      el.removeEventListener('pointerdown', this._onPointerDown);
+      el.removeEventListener('mousedown', this._onMouseDown);
+      window.removeEventListener('pointermove', this._onPointerMove);
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('pointercancel', this._onPointerUp);
+      el.removeEventListener('wheel', this._onWheel);
+      el.removeEventListener('contextmenu', this._onContextMenu);
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+    }
+  }
+
+  _onPointerDown(e) {
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
+    this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    try { this.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+
+  _onPointerMove(e) {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastX;
+    const dy = e.clientY - this.lastY;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    if (this.dragMode === 'pan') {
+      const s = this.distance * 0.0014;
+      const b = this._basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * s;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * s;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * s;
+    } else {
+      this.targetTheta -= dx * 0.0052;
+      this.targetPhi = Math.max(0.10, Math.min(Math.PI - 0.10, this.targetPhi - dy * 0.0052));
+    }
+  }
+
+  _onPointerUp() {
+    this.isDragging = false;
+  }
+
+  _onWheel(e) {
+    e.preventDefault();
+    this.targetDistance = Math.max(4.2, Math.min(26.0, this.targetDistance * Math.exp(e.deltaY * 0.0011)));
+  }
+
+  _onKeyDown(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    this.keys.add(e.code);
+  }
+
+  _onKeyUp(e) {
+    this.keys.delete(e.code);
+  }
+
+  resetCamera() {
+    const p = this.getActivePreset();
+    this.targetDistance = p.camDist;
+    this.targetPhi = p.camPhi;
+    this.targetPanOffset.fill(0);
+  }
+
+  resize(cssWidth, cssHeight) {
+    const cfg = QUALITY_CFG[this.state.quality] || QUALITY_CFG.high;
+    const dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
+    const dispDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dispW = Math.max(2, Math.floor(cssWidth * dispDpr));
+    const dispH = Math.max(2, Math.floor(cssHeight * dispDpr));
+    const renW = Math.max(2, Math.floor(cssWidth * dpr * cfg.scale));
+    const renH = Math.max(2, Math.floor(cssHeight * dpr * cfg.scale));
+    this.canvas.width = dispW;
+    this.canvas.height = dispH;
+    this.post.resize(renW, renH, dispW, dispH);
+  }
+
+  update(rawDt, wallDt) {
+    if (!this.state.paused) {
+      this.simTime += rawDt;
+    }
+
+    const rotSpd = 1.0 * wallDt;
+    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) this.targetTheta -= rotSpd;
+    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) this.targetTheta += rotSpd;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) this.targetPhi = Math.max(0.10, this.targetPhi - rotSpd * 0.8);
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) this.targetPhi = Math.min(Math.PI - 0.10, this.targetPhi + rotSpd * 0.8);
+    if (this.state.autoOrbit && !this.isDragging && !this.state.paused) {
+      this.targetTheta += this.state.autoOrbitSpeed * wallDt;
+    }
+
+    const damp = 1.0 - Math.exp(-7.0 * wallDt);
+    this.distance += (this.targetDistance - this.distance) * damp;
+    this.theta += (this.targetTheta - this.theta) * damp;
+    this.phi += (this.targetPhi - this.phi) * damp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * damp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * damp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * damp;
+  }
+
+  render(realTime) {
+    const gl = this.gl;
+    const cfg = QUALITY_CFG[this.state.quality] || QUALITY_CFG.high;
+    const sp = Math.sin(this.phi), cp = Math.cos(this.phi);
+    const st = Math.sin(this.theta), ct = Math.cos(this.theta);
+    const ox = this.distance * sp * st;
+    const oy = this.distance * cp;
+    const oz = this.distance * sp * ct;
+
+    this._pos[0] = ox + this.panOffset[0];
+    this._pos[1] = oy + this.panOffset[1];
+    this._pos[2] = oz + this.panOffset[2];
+
+    const inv = 1.0 / Math.max(Math.hypot(ox, oy, oz), 1e-5);
+    const fx = -ox * inv, fy = -oy * inv, fz = -oz * inv;
+    let rx = -fz, ry = 0, rz = fx;
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    rx /= rl; rz /= rl;
+    const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+
+    const b = this._basis;
+    b[0] = rx; b[1] = ry; b[2] = rz;
+    b[3] = ux; b[4] = uy; b[5] = uz;
+    b[6] = fx; b[7] = fy; b[8] = fz;
+
+    this.post.beginScenePass();
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.program);
+
+    const u = this.uniforms;
+    const preset = this.getActivePreset();
+    gl.uniform2f(u.uResolution, this.post.renderWidth, this.post.renderHeight);
+    gl.uniform1f(u.uTime, this.simTime);
+    gl.uniform3fv(u.uCamPos, this._pos);
+    gl.uniformMatrix3fv(u.uCamBasis, false, this._basis);
+    gl.uniform1f(u.uTanHalfFov, Math.tan((this.fov * Math.PI) / 360));
+
+    gl.uniform1i(u.uNebulaType, preset.typeId);
+    gl.uniform1i(u.uPalette, Math.round(this.state.palette));
+    gl.uniform1f(u.uDensity, this.state.density);
+    gl.uniform1f(u.uTurbulence, this.state.turbulence);
+    gl.uniform1f(u.uIonization, this.state.ionization);
+    gl.uniform1f(u.uExpansionSpeed, this.state.expansionSpeed);
+    gl.uniform1i(u.uSteps, cfg.steps);
+
+    gl.bindVertexArray(this.post.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    this.post.finishAndComposite(
+      {
+        exposure: this.state.exposure,
+        bloomIntensity: this.state.bloomIntensity,
+        anamorphicFlare: this.state.anamorphicFlare,
+        chromaticAberration: this.state.chromaticAberration,
+        filmGrain: this.state.filmGrain,
+        bloomThreshold: 0.96,
+      },
+      realTime
+    );
+  }
+
+  getTelemetry(fps) {
+    const p = this.getActivePreset();
+    const palNames = ['Hubble SHO', 'Hα / O-III 自然谱', 'JWST 红外谱'];
+    return [
+      { label: '星云目标', value: p.name },
+      { label: '观测波段', value: palNames[Math.round(this.state.palette)] || palNames[0], accent: true },
+      { label: '物理尺度', value: p.facts.diameter },
+      { label: '距离', value: p.facts.distance.split(' ')[0] + ' ly' },
+      { label: 'FPS', value: `${Math.round(fps)}` },
+    ];
+  }
+
+  getAudioParams() {
+    return {
+      mass: 1.05,
+      spin: 0.25,
+      diskDensity: 0.55 * this.state.density,
+      jetIntensity: 0.2 * this.state.ionization,
+      camDist: 16.0,
+    };
+  }
+}
+
+exports.NebulaScene = NebulaScene;
+
+};
+
+__modules["js/scenes/nebula/data.js"] = function(exports, __require) {
+// Volumetric Supernova Remnant & Emission Nebula Catalog + Presets
+
+const NEBULA_DEFAULT_STATE = {
+  density: 1.05,          // Volumetric gas optical density
+  turbulence: 1.0,        // Multi-scale FBM shock filament turbulence
+  ionization: 1.10,       // UV photo-ionization rim & core luminosity
+  expansionSpeed: 1.0,    // Gas evolution / shock drift speed
+  palette: 0,             // 0 = Hubble SHO / Classic, 1 = Natural H-alpha/O-III, 2 = JWST Infrared
+  paused: false,
+  autoOrbit: true,
+  autoOrbitSpeed: 0.08,
+  exposure: 1.08,
+  bloomIntensity: 0.76,
+  anamorphicFlare: 0.38,
+  chromaticAberration: 0.14,
+  filmGrain: 0.10,
+  quality: 'high',
+};
+
+const NEBULA_PRESETS = {
+  crab: {
+    id: 'crab',
+    typeId: 0,
+    name: 'Crab Nebula (M1)',
+    zhName: '蟹状星云 · 超新星遗迹',
+    badge: 'SN 1054 · FILAMENT SHELL',
+    camDist: 13.8,
+    camPhi: 1.28,
+    params: { density: 1.08, turbulence: 1.15, ionization: 1.10, palette: 1, exposure: 1.05, bloomIntensity: 0.55 },
+    facts: {
+      type: '核心坍缩超新星遗迹 (SNR)',
+      diameter: '~11 ly (正以 1,500 km/s 膨胀)',
+      distance: '6,500 ly (Taurus · 金牛座)',
+      engine: '中心 Crab Pulsar 驱动同步辐射青蓝核心',
+      desc: '公元 1054 年宋代史书记载「天关客星」超新星爆发的遗迹。内部为高速电子激发的青蓝色同步辐射云，外层缠绕着如丝网般炽热发光的氢/氧电离冲击波纤维。',
+    },
+  },
+  pillars: {
+    id: 'pillars',
+    typeId: 1,
+    name: 'Pillars of Creation (M16)',
+    zhName: '创生之柱 · 鹰状星云分子柱',
+    badge: 'M16 · PHOTOEVAPORATION',
+    camDist: 12.8,
+    camPhi: 1.48,
+    params: { density: 1.15, turbulence: 1.08, ionization: 1.05, palette: 0, exposure: 1.06, bloomIntensity: 0.48 },
+    facts: {
+      type: '巨分子云电离柱与恒星摇篮',
+      diameter: '左侧主柱高约 4 ~ 5 ly',
+      distance: '6,500 ~ 7,000 ly (Serpens · 巨蛇座)',
+      engine: '上方炽热 O/B 星团紫外辐射雕刻光致蒸发边缘',
+      desc: '哈勃与韦伯望远镜最负盛名的星际雕塑。致密的暗色冷分子氢与尘埃柱在强紫外辐射侵蚀下耸立，边缘泛起金色与青绿色电离辉光，柱顶正孕育新生原恒星。',
+    },
+  },
+  ring: {
+    id: 'ring',
+    typeId: 2,
+    name: 'Ring Nebula (M57)',
+    zhName: '环状星云 · 行星状星云',
+    badge: 'M57 · IONIZED SHELL',
+    camDist: 14.2,
+    camPhi: 1.18,
+    params: { density: 1.05, turbulence: 0.95, ionization: 1.15, palette: 1, exposure: 1.06, bloomIntensity: 0.52 },
+    facts: {
+      type: '类太阳恒星晚年抛射的行星状星云',
+      diameter: '~2.6 ly (三维桶状电离气壳)',
+      distance: '2,570 ly (Lyra · 天琴座)',
+      engine: '中心 120,000 K 炽热白矮星紫外电离',
+      desc: '一颗类太阳恒星耗尽核燃料后向外抛出的膨胀气壳。内腔被高能紫外电离呈幽蓝青绿（O-III），外缘则是较冷的炽红与琥珀色氢/氮（Hα/N-II）发光冲击环，中央闪耀着致密白矮星。',
+    },
+  },
+};
+
+exports.NEBULA_DEFAULT_STATE = NEBULA_DEFAULT_STATE;
+exports.NEBULA_PRESETS = NEBULA_PRESETS;
+
+};
+
+__modules["js/scenes/nebula/shaders.js"] = function(exports, __require) {
+// Real-Time 3D Volumetric Raymarched Supernova Remnant & Emission Nebula Shader (WebGL2 / GLSL 300 es)
+// Supports 3 distinct 3D astrophysical structures:
+//   0 = Crab Nebula (M1 Supernova Remnant Filament Shell + Synchrotron Core)
+//   1 = Pillars of Creation (M16 Towering 3D Dusty Molecular Columns + UV Photoevaporation Rims)
+//   2 = Ring Nebula (M57 3D Ionized Barrel Shell + Central White Dwarf)
+
+const NEBULA_VOLUMETRIC_FRAG = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+uniform float uTime;
+
+uniform vec3 uCamPos;
+uniform mat3 uCamBasis;
+uniform float uTanHalfFov;
+
+uniform int uNebulaType;     // 0 = Crab M1, 1 = Pillars M16, 2 = Ring M57
+uniform int uPalette;        // 0 = Hubble SHO, 1 = Natural H-alpha/O-III, 2 = JWST Infrared
+uniform float uDensity;
+uniform float uTurbulence;
+uniform float uIonization;
+uniform float uExpansionSpeed;
+uniform int uSteps;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 hash32(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yxz + 33.33);
+  return fract((p3.xxy + p3.yzz) * p3.zyx);
+}
+
+float hash13(vec3 p3) {
+  p3 = fract(p3 * 0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float ign(vec2 fc) {
+  return fract(52.9829189 * fract(dot(fc, vec2(0.06711056, 0.00583715))));
+}
+
+float noise3(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash13(i+vec3(0,0,0)), hash13(i+vec3(1,0,0)), f.x),
+        mix(hash13(i+vec3(0,1,0)), hash13(i+vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash13(i+vec3(0,0,1)), hash13(i+vec3(1,0,1)), f.x),
+        mix(hash13(i+vec3(0,1,1)), hash13(i+vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
+}
+
+float fbm(vec3 p) {
+  float v = 0.0, a = 0.5;
+  mat3 m = mat3(0.80, 0.60, 0.00, -0.60, 0.80, 0.00, 0.00, 0.00, 1.00);
+  for (int i = 0; i < 4; i++) {
+    v += a * noise3(p);
+    p = m * p * 2.06 + vec3(7.1, 4.3, 9.2);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float ridged(vec3 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    float n = 1.0 - abs(noise3(p) * 2.0 - 1.0);
+    v += a * n * n;
+    p = p * 2.12 + vec3(5.3, 8.7, 2.9);
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Spectral emission color remapping (Hubble SHO / Natural H-alpha+O-III / JWST Mid-IR)
+vec3 mapPalette(vec3 colNatural) {
+  if (uPalette == 0) {
+    // Hubble SHO (S-II Red, H-alpha Green-Gold, O-III Electric Cyan-Blue)
+    return vec3(
+      colNatural.r * 0.92 + colNatural.g * 0.55,
+      colNatural.g * 0.86 + colNatural.b * 0.35 + colNatural.r * 0.28,
+      colNatural.b * 1.18 + colNatural.g * 0.25
+    );
+  } else if (uPalette == 2) {
+    // JWST NIRCam / MIRI Infrared (fiery copper-amber dust + sapphire-cyan ionized starlight)
+    return vec3(
+      colNatural.r * 1.15 + colNatural.g * 0.72,
+      colNatural.r * 0.45 + colNatural.g * 0.55 + colNatural.b * 0.42,
+      colNatural.b * 1.25 + colNatural.g * 0.20
+    );
+  }
+  return colNatural;
+}
+
+// Background crisp starfield
+vec3 sampleBgStars(vec3 dir) {
+  vec3 col = vec3(0.003, 0.004, 0.009);
+  vec3 a = abs(dir);
+  vec2 uv; float fid;
+  if (a.x >= a.y && a.x >= a.z) { uv = dir.yz / a.x; fid = dir.x > 0.0 ? 0.0 : 1.0; }
+  else if (a.y >= a.x && a.y >= a.z) { uv = dir.xz / a.y; fid = dir.y > 0.0 ? 2.0 : 3.0; }
+  else { uv = dir.xy / a.z; fid = dir.z > 0.0 ? 4.0 : 5.0; }
+
+  for (int l = 0; l < 2; l++) {
+    float sc = l == 0 ? 42.0 : 105.0;
+    vec2 g = uv * sc;
+    vec2 cell = floor(g);
+    vec2 f = fract(g);
+    vec2 seed = cell + vec2(fid * 137.0 + float(l) * 53.0, fid * 293.0);
+    vec3 r = hash32(seed);
+    if (r.z < (l == 0 ? 0.07 : 0.14)) {
+      vec2 c = 0.2 + 0.6 * r.xy;
+      float d = length(f - c);
+      float mag = pow(hash12(seed + 19.3), 3.8);
+      float rad = mix(0.025, 0.08, mag);
+      float s = exp(-(d * d) / max(rad * rad * 0.25, 1e-5));
+      vec3 tint = mix(vec3(1.0, 0.74, 0.50), vec3(0.68, 0.85, 1.0), hash12(seed + 61.7));
+      col += tint * s * (0.15 + 2.6 * mag) * (l == 0 ? 1.0 : 0.45);
+    }
+  }
+  return col;
+}
+
+// Evaluate 3D volumetric density, optical absorption, and linear HDR emission at point p
+void sampleNebula(vec3 p, float t, out vec3 emit, out float sigma) {
+  emit = vec3(0.0);
+  sigma = 0.0;
+
+  // ---------------------------------------------------------------------------
+  // 0: CRAB NEBULA (M1 Supernova Remnant: Turquoise Synchrotron Core + Tangled H-alpha Filaments)
+  // ---------------------------------------------------------------------------
+  if (uNebulaType == 0) {
+    vec3 ep = p * vec3(0.86, 1.08, 1.0);
+    float r = length(ep);
+    if (r > 4.6) return;
+
+    float drift = t * 0.12 * uExpansionSpeed;
+    vec3 q = ep * (1.05 + 0.28 * uTurbulence) - normalize(ep + 1e-4) * drift;
+    float w = fbm(q * 1.25);
+    float web = ridged(q * 2.25 + vec3(w * 1.65));
+    float fine = fbm(q * 4.2 - vec3(w * 1.3));
+
+    // Inner glowing turquoise-sapphire synchrotron pulsar wind cloud
+    float coreEnv = exp(-r * r * 0.48) * smoothstep(0.32, 0.80, w);
+
+    // Outer tangled supernova ejecta filament cage (sharp wispy shock veins)
+    float shellDiff = (r - 2.65) / 1.05;
+    float shellEnv = exp(-(shellDiff * shellDiff));
+    float filaments = pow(clamp(web * 1.22 - 0.34, 0.0, 1.0), 2.5) * shellEnv;
+
+    float dens = (coreEnv * 0.55 + filaments * 1.85) * uDensity;
+    if (dens < 0.005) return;
+
+    vec3 synchCol = vec3(0.08, 0.46, 0.92) * coreEnv * (0.75 + 0.5 * fine);
+    vec3 hAlpha   = vec3(1.18, 0.18, 0.08) * filaments * (0.65 + 0.85 * fine);
+    vec3 oIII     = vec3(0.14, 0.72, 0.48) * filaments * smoothstep(0.38, 0.76, w) * 0.65;
+
+    emit = mapPalette((synchCol + hAlpha + oIII) * uIonization * 0.58);
+    sigma = dens * 0.46;
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1: PILLARS OF CREATION (M16 Dark Sculpted Molecular Dust Columns + UV Photoevaporation Rims)
+  // ---------------------------------------------------------------------------
+  if (uNebulaType == 1) {
+    if (length(p) > 5.2) return;
+
+    float drift = t * 0.04 * uExpansionSpeed;
+    vec3 nP = p * 1.0 + vec3(0.0, -drift, 0.0);
+    float warp1 = fbm(nP * 1.25) * uTurbulence;
+    float warp2 = fbm(nP * 2.8 + vec3(3.7, 1.9, 6.2)) * uTurbulence;
+    vec3 wp = p + vec3((warp1 - 0.5) * 0.95 + (warp2 - 0.5) * 0.32, (warp2 - 0.5) * 0.45, (warp1 - 0.5) * 0.95);
+
+    // Three sculptural 3D dusty pillars rising from a broad molecular cloud base
+    float baseCloud = smoothstep(-1.1, -3.4, wp.y) * exp(-dot(wp.xz, wp.xz) * 0.10);
+
+    vec3 c1 = vec3(-1.50 + 0.18 * wp.y, wp.y, -0.22);
+    float p1 = exp(-dot(wp.xz - c1.xz, wp.xz - c1.xz) / max(0.12, 0.52 - 0.065 * wp.y)) * smoothstep(3.05, 2.35, wp.y) * smoothstep(-3.7, -2.2, wp.y);
+
+    vec3 c2 = vec3(0.18 + 0.14 * wp.y, wp.y, 0.38);
+    float p2 = exp(-dot(wp.xz - c2.xz, wp.xz - c2.xz) / max(0.10, 0.40 - 0.048 * wp.y)) * smoothstep(2.05, 1.40, wp.y) * smoothstep(-3.7, -2.2, wp.y);
+
+    vec3 c3 = vec3(1.52 + 0.08 * wp.y, wp.y, -0.32);
+    float p3 = exp(-dot(wp.xz - c3.xz, wp.xz - c3.xz) / max(0.10, 0.32 - 0.038 * wp.y)) * smoothstep(0.98, 0.42, wp.y) * smoothstep(-3.7, -2.2, wp.y);
+
+    // High-frequency cauliflower molecular cloud erosion carving sharp ridges & dark globules!
+    float billow = fbm(wp * 3.6 + vec3(0.0, -drift, 0.0)) * 0.62 + ridged(wp * 5.8) * 0.38;
+    float rawShape = max(baseCloud * 0.95, max(p1, max(p2, p3)));
+    float shape = clamp(rawShape * (0.58 + 0.88 * billow) - 0.10, 0.0, 1.0);
+
+    // Dense silhouetted cold molecular dust interior (high optical absorption, very dark warm brown!)
+    float pillarCore = smoothstep(0.24, 0.48, shape);
+    // Razor-thin UV photoevaporation rim ONLY on the grazed cloud surface facing upper OB stars!
+    float rimMask = smoothstep(0.10, 0.25, shape) * (1.0 - smoothstep(0.26, 0.42, shape)) * (0.28 + 0.72 * smoothstep(-2.0, 2.4, p.y));
+    // Luminous teal/sapphire Eagle Nebula ionized curtain behind & around the dark pillars
+    float bgMist = exp(-dot(p, p) * 0.075) * smoothstep(0.24, 0.78, warp1) * (1.0 - pillarCore) * 0.34;
+
+    float dens = (pillarCore * 2.8 + rimMask * 0.65 + bgMist * 0.32) * uDensity;
+    if (dens < 0.004) return;
+
+    // Authentic Hubble M16 contrast: deep dark espresso-ochre dusty silhouettes + golden/teal backlit rims!
+    vec3 dustCore = vec3(0.065, 0.030, 0.012) * pillarCore * (0.35 + 0.65 * billow);
+    vec3 uvRim    = vec3(0.72, 0.42, 0.14) * rimMask * (0.65 + 0.75 * billow) * uIonization;
+    vec3 tealRim  = vec3(0.06, 0.44, 0.62) * (bgMist * 0.62 + rimMask * 0.28) * uIonization;
+
+    emit = mapPalette(dustCore + uvRim + tealRim);
+    // Strong dust optical depth (sigma) creates dramatic 3D opaque dark pillar silhouettes!
+    sigma = (pillarCore * 3.6 + rimMask * 0.38 + bgMist * 0.10) * uDensity;
+    return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2: RING NEBULA (M57 3D Ionized Hollow Barrel Shell + Central White Dwarf)
+  // ---------------------------------------------------------------------------
+  vec3 rp = p;
+  float rXY = length(rp.xy);
+  float r3 = length(rp);
+  if (r3 > 4.5) return;
+
+  float drift = t * 0.08 * uExpansionSpeed;
+  float n = fbm(rp * 1.45 * uTurbulence - normalize(rp + 1e-4) * drift);
+  float fl = ridged(rp * 2.85 + vec3(n * 1.55));
+
+  // Crisp 3D ionized hollow torus/barrel shell — thin wall so the glowing Ring silhouette is unmistakable!
+  float torusDist = length(vec2(rXY - 2.38, rp.z * 0.78));
+  float outerRing = exp(-torusDist * torusDist * 2.85) * (0.38 + 0.92 * fl);
+  float innerCavity = exp(-rXY * rXY * 0.26) * exp(-rp.z * rp.z * 0.45) * smoothstep(2.35, 1.35, rXY) * (0.35 + 0.65 * n);
+
+  float dens = (outerRing * 1.55 + innerCavity * 0.22) * uDensity;
+  if (dens < 0.004) return;
+
+  // Authentic M57 ionization stratification: deep sapphire-cyan O-III cavity -> emerald-gold -> crimson H-alpha outer ring!
+  float radNorm = clamp((rXY - 1.55) / 1.50, 0.0, 1.0);
+  vec3 cBlue  = vec3(0.06, 0.34, 0.96);
+  vec3 cGreen = vec3(0.14, 0.76, 0.44);
+  vec3 cRed   = vec3(1.22, 0.22, 0.07);
+
+  vec3 ringCol = radNorm < 0.48
+    ? mix(cBlue, cGreen, radNorm / 0.48)
+    : mix(cGreen, cRed, (radNorm - 0.48) / 0.52);
+
+  vec3 totalCol = ringCol * outerRing * 0.78 + vec3(0.06, 0.36, 0.82) * innerCavity * 0.20;
+  emit = mapPalette(totalCol * uIonization * 0.72);
+  sigma = dens * 0.42;
+}
+
+void main() {
+  vec2 ndc = (gl_FragCoord.xy / uResolution) * 2.0 - 1.0;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec3 rd = normalize(
+    uCamBasis[2] +
+    uCamBasis[0] * (ndc.x * aspect * uTanHalfFov) +
+    uCamBasis[1] * (ndc.y * uTanHalfFov)
+  );
+
+  // Intersect bounding sphere R = 5.4
+  float R = 5.4;
+  float b = dot(uCamPos, rd);
+  float c = dot(uCamPos, uCamPos) - R * R;
+  float disc = b * b - c;
+
+  vec3 accum = vec3(0.0);
+  float trans = 1.0;
+
+  if (disc > 0.0) {
+    float sq = sqrt(disc);
+    float tNear = max(0.1, -b - sq);
+    float tFar = -b + sq;
+
+    if (tFar > tNear) {
+      int steps = uSteps;
+      float dt = (tFar - tNear) / float(steps);
+      float jitter = ign(gl_FragCoord.xy);
+      float tRay = tNear + dt * jitter;
+
+      for (int i = 0; i < 96; i++) {
+        if (i >= steps || trans < 0.015) break;
+        vec3 p = uCamPos + rd * tRay;
+
+        vec3 emit;
+        float sigma;
+        sampleNebula(p, uTime, emit, sigma);
+
+        if (sigma > 0.001) {
+          float alpha = 1.0 - exp(-sigma * dt);
+          accum += trans * emit * dt;
+          trans *= (1.0 - alpha);
+        }
+
+        tRay += dt;
+      }
+
+      // Central remnant star (Crab Pulsar / M57 White Dwarf) or OB starlight cluster above Pillars
+      if (uNebulaType == 0 || uNebulaType == 2) {
+        float dCenter = length(cross(uCamPos, rd));
+        float starGlow = exp(-dCenter * dCenter * 220.0) * 3.2 + exp(-dCenter * 18.0) * 0.55;
+        vec3 starCol = uNebulaType == 0 ? vec3(0.75, 1.15, 2.2) : vec3(1.15, 1.35, 2.0);
+        accum += starCol * starGlow * (0.45 + 0.55 * trans);
+      } else {
+        // Hot OB stars illuminating Pillars of Creation from above!
+        vec3 ob1 = vec3(-0.9, 3.3, 0.6);
+        vec3 ob2 = vec3(1.2, 2.8, -0.5);
+        float d1 = length(cross(uCamPos - ob1, rd));
+        float d2 = length(cross(uCamPos - ob2, rd));
+        float g1 = exp(-d1 * d1 * 180.0) * 2.6 + exp(-d1 * 12.0) * 0.35;
+        float g2 = exp(-d2 * d2 * 220.0) * 2.2 + exp(-d2 * 14.0) * 0.30;
+        accum += vec3(0.72, 0.92, 1.65) * (g1 + g2) * (0.4 + 0.6 * trans);
+      }
+    }
+  }
+
+  vec3 bg = sampleBgStars(rd);
+  vec3 finalCol = clamp(accum + trans * bg, vec3(0.0), vec3(38.0));
+  fragColor = vec4(finalCol, 1.0);
+}
+`;
+
+exports.NEBULA_VOLUMETRIC_FRAG = NEBULA_VOLUMETRIC_FRAG;
+
+};
+
+__modules["js/scenes/tde/TDEScene.js"] = function(exports, __require) {
+// 3D Tidal Disruption Event (TDE) Scene:
+// 65,000 GPU Stellar Debris Particles + Supermassive Black Hole Shadow & Photon Ring + Roche Limit Ring + Middle-Mouse Pan
+
+const { FULLSCREEN_VERT } = __require("js/shaders/common.js");
+const { createProgram, cacheUniforms } = __require("js/postprocess.js");
+const { vec3, v3Normalize, mat4Perspective, mat4LookAt, mat4Multiply, mat4FromTRS } = __require("js/math.js");
+const { createSphereMesh, createOrbitCircle } = __require("js/scenes/solarsystem/geometry.js");
+const { SKYBOX_FRAG, ORBIT_VERT, ORBIT_FRAG } = __require("js/scenes/solarsystem/shaders.js");
+const { TDE_DEFAULT_STATE, TDE_PRESETS } = __require("js/scenes/tde/data.js");
+const { createTDEDebrisMesh, TDE_DEBRIS_VERT, TDE_DEBRIS_FRAG, TDE_BH_VERT, TDE_BH_FRAG } = __require("js/scenes/tde/shaders.js");
+
+const QUALITY_SCALE = {
+  performance: { scale: 0.72, maxDpr: 1.0, countMult: 0.62 },
+  high:        { scale: 0.95, maxDpr: 1.5, countMult: 1.00 },
+  ultra:       { scale: 1.00, maxDpr: 2.0, countMult: 1.00 },
+};
+
+class TDEScene {
+  constructor(gl, canvas, postProcessor, onPresetChange, onSyncUI) {
+    this.id = 'tde';
+    this.gl = gl;
+    this.canvas = canvas;
+    this.post = postProcessor;
+    this.onPresetChange = onPresetChange;
+    this.onSyncUI = onSyncUI;
+
+    this.state = { ...TDE_DEFAULT_STATE, ...TDE_PRESETS.sunlike.params };
+    this.activePresetId = 'sunlike';
+    this.simTime = 0;
+
+    // Damped 3D orbit + middle-mouse pan camera
+    this.distance = 48.0;
+    this.targetDistance = 48.0;
+    this.theta = 0.62;
+    this.targetTheta = 0.62;
+    this.phi = 0.90; // Elevated 3/4 orbital plane vantage showing full tidal spiral + escaping tail!
+    this.targetPhi = 0.90;
+    this.fov = 46;
+    this.panOffset = vec3(0, 0, 0);
+    this.targetPanOffset = vec3(0, 0, 0);
+    this.worldEye = vec3(20, 26, 30);
+    this.basis = new Float32Array(9);
+    this.viewMat = new Float32Array(16);
+    this.projMat = new Float32Array(16);
+    this.viewProj = new Float32Array(16);
+
+    this.active = false;
+    this.isDragging = false;
+    this.dragMode = 'orbit';
+    this.lastX = 0;
+    this.lastY = 0;
+    this.keys = new Set();
+
+    this._onPointerDown = this._onPointerDown.bind(this);
+    this._onPointerMove = this._onPointerMove.bind(this);
+    this._onPointerUp = this._onPointerUp.bind(this);
+    this._onWheel = this._onWheel.bind(this);
+    this._onKeyDown = this._onKeyDown.bind(this);
+    this._onKeyUp = this._onKeyUp.bind(this);
+    this._onContextMenu = (e) => e.preventDefault();
+    this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); };
+
+    this._initGL();
+  }
+
+  _initGL() {
+    const gl = this.gl;
+    this.programs = {
+      sky:    createProgram(gl, FULLSCREEN_VERT, SKYBOX_FRAG),
+      debris: createProgram(gl, TDE_DEBRIS_VERT, TDE_DEBRIS_FRAG),
+      bh:     createProgram(gl, TDE_BH_VERT, TDE_BH_FRAG),
+      orbit:  createProgram(gl, ORBIT_VERT, ORBIT_FRAG),
+    };
+    this.uniforms = {};
+    for (const [k, p] of Object.entries(this.programs)) {
+      this.uniforms[k] = cacheUniforms(gl, p);
+    }
+
+    this.debrisMesh = createTDEDebrisMesh(gl, 65000);
+    this.bhSphere = createSphereMesh(gl, 40, 64);
+    this.rocheRing = createOrbitCircle(gl, 128);
+  }
+
+  selectPreset(id) {
+    const p = TDE_PRESETS[id];
+    if (!p) return;
+    this.activePresetId = id;
+    Object.assign(this.state, p.params);
+    if (this.onPresetChange) this.onPresetChange(p);
+  }
+
+  replayDisruption() {
+    this.state.phase = 0.02;
+    this.state.autoPlay = true;
+    this.state.paused = false;
+    if (this.onSyncUI) this.onSyncUI();
+  }
+
+  getActivePreset() {
+    return TDE_PRESETS[this.activePresetId] || TDE_PRESETS.sunlike;
+  }
+
+  getPresets() {
+    return Object.values(TDE_PRESETS);
+  }
+
+  mount() {
+    if (!this.active) {
+      this.active = true;
+      const el = this.canvas;
+      el.addEventListener('pointerdown', this._onPointerDown);
+      el.addEventListener('mousedown', this._onMouseDown);
+      window.addEventListener('pointermove', this._onPointerMove);
+      window.addEventListener('pointerup', this._onPointerUp);
+      window.addEventListener('pointercancel', this._onPointerUp);
+      el.addEventListener('wheel', this._onWheel, { passive: false });
+      el.addEventListener('contextmenu', this._onContextMenu);
+      window.addEventListener('keydown', this._onKeyDown);
+      window.addEventListener('keyup', this._onKeyUp);
+    }
+    this.resize(window.innerWidth, window.innerHeight);
+    if (this.onPresetChange) this.onPresetChange(this.getActivePreset());
+  }
+
+  unmount() {
+    if (this.active) {
+      this.active = false;
+      this.isDragging = false;
+      this.keys.clear();
+      const el = this.canvas;
+      el.removeEventListener('pointerdown', this._onPointerDown);
+      el.removeEventListener('mousedown', this._onMouseDown);
+      window.removeEventListener('pointermove', this._onPointerMove);
+      window.removeEventListener('pointerup', this._onPointerUp);
+      window.removeEventListener('pointercancel', this._onPointerUp);
+      el.removeEventListener('wheel', this._onWheel);
+      el.removeEventListener('contextmenu', this._onContextMenu);
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+    }
+  }
+
+  _onPointerDown(e) {
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    if (e.button === 1) e.preventDefault();
+    this.isDragging = true;
+    this.dragMode = (e.button === 1 || (e.button === 0 && e.shiftKey)) ? 'pan' : 'orbit';
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    try { this.canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+
+  _onPointerMove(e) {
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastX;
+    const dy = e.clientY - this.lastY;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    if (this.dragMode === 'pan') {
+      const s = this.distance * 0.00145;
+      const b = this.basis;
+      this.targetPanOffset[0] += (-b[0] * dx + b[3] * dy) * s;
+      this.targetPanOffset[1] += (-b[1] * dx + b[4] * dy) * s;
+      this.targetPanOffset[2] += (-b[2] * dx + b[5] * dy) * s;
+    } else {
+      this.targetTheta -= dx * 0.0052;
+      this.targetPhi = Math.max(0.08, Math.min(Math.PI - 0.08, this.targetPhi - dy * 0.0052));
+    }
+  }
+
+  _onPointerUp() {
+    this.isDragging = false;
+  }
+
+  _onWheel(e) {
+    e.preventDefault();
+    this.targetDistance = Math.max(10.0, Math.min(135.0, this.targetDistance * Math.exp(e.deltaY * 0.0011)));
+  }
+
+  _onKeyDown(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    this.keys.add(e.code);
+  }
+
+  _onKeyUp(e) {
+    this.keys.delete(e.code);
+  }
+
+  resetCamera() {
+    this.targetDistance = 48.0;
+    this.targetPhi = 0.90;
+    this.targetPanOffset.fill(0);
+  }
+
+  resize(cssWidth, cssHeight) {
+    const q = QUALITY_SCALE[this.state.quality] || QUALITY_SCALE.high;
+    const dpr = Math.min(window.devicePixelRatio || 1, q.maxDpr);
+    const dispDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dispW = Math.max(2, Math.floor(cssWidth * dispDpr));
+    const dispH = Math.max(2, Math.floor(cssHeight * dispDpr));
+    const renW = Math.max(2, Math.floor(cssWidth * dpr * q.scale));
+    const renH = Math.max(2, Math.floor(cssHeight * dpr * q.scale));
+    this.canvas.width = dispW;
+    this.canvas.height = dispH;
+    this.post.resize(renW, renH, dispW, dispH);
+  }
+
+  update(rawDt, wallDt) {
+    if (!this.state.paused) {
+      this.simTime += rawDt * this.state.timeScale;
+      if (this.state.autoPlay) {
+        this.state.phase += rawDt * 0.055 * this.state.timeScale;
+        if (this.state.phase > 1.0) this.state.phase = 0.02;
+        if (this.onSyncUI) this.onSyncUI();
+      }
+    }
+
+    const rotSpd = 1.05 * wallDt;
+    if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) this.targetTheta -= rotSpd;
+    if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) this.targetTheta += rotSpd;
+    if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) this.targetPhi = Math.max(0.08, this.targetPhi - rotSpd * 0.8);
+    if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) this.targetPhi = Math.min(Math.PI - 0.08, this.targetPhi + rotSpd * 0.8);
+    if (this.state.autoOrbit && !this.isDragging && !this.state.paused) {
+      this.targetTheta += this.state.autoOrbitSpeed * wallDt;
+    }
+
+    const damp = 1.0 - Math.exp(-7.5 * wallDt);
+    this.distance += (this.targetDistance - this.distance) * damp;
+    this.theta += (this.targetTheta - this.theta) * damp;
+    this.phi += (this.targetPhi - this.phi) * damp;
+    this.panOffset[0] += (this.targetPanOffset[0] - this.panOffset[0]) * damp;
+    this.panOffset[1] += (this.targetPanOffset[1] - this.panOffset[1]) * damp;
+    this.panOffset[2] += (this.targetPanOffset[2] - this.panOffset[2]) * damp;
+
+    const sp = Math.sin(this.phi), cp = Math.cos(this.phi);
+    const st = Math.sin(this.theta), ct = Math.cos(this.theta);
+    this.worldEye[0] = this.panOffset[0] + this.distance * sp * st;
+    this.worldEye[1] = this.panOffset[1] + this.distance * cp;
+    this.worldEye[2] = this.panOffset[2] + this.distance * sp * ct;
+
+    const aspect = this.canvas.width / Math.max(this.canvas.height, 1);
+    mat4Perspective(this.projMat, (this.fov * Math.PI) / 180, aspect, 0.25, 900.0);
+    mat4LookAt(this.viewMat, this.worldEye, this.panOffset, [0, 1, 0]);
+    mat4Multiply(this.viewProj, this.projMat, this.viewMat);
+
+    const fwd = v3Normalize(vec3(), [
+      this.panOffset[0] - this.worldEye[0],
+      this.panOffset[1] - this.worldEye[1],
+      this.panOffset[2] - this.worldEye[2],
+    ]);
+    const right = v3Normalize(vec3(), [-fwd[2], 0, fwd[0]]);
+    if (Math.hypot(right[0], right[1], right[2]) < 1e-4) { right[0] = 1; right[1] = 0; right[2] = 0; }
+    const up = [
+      right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+    this.basis[0] = right[0]; this.basis[1] = right[1]; this.basis[2] = right[2];
+    this.basis[3] = up[0];    this.basis[4] = up[1];    this.basis[5] = up[2];
+    this.basis[6] = fwd[0];   this.basis[7] = fwd[1];   this.basis[8] = fwd[2];
+  }
+
+  render(realTime) {
+    const gl = this.gl;
+    const q = QUALITY_SCALE[this.state.quality] || QUALITY_SCALE.high;
+    this.post.beginScenePass();
+
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    // 1. Deep-Space Skybox
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.programs.sky);
+    gl.uniform2f(this.uniforms.sky.uResolution, this.post.renderWidth, this.post.renderHeight);
+    gl.uniformMatrix3fv(this.uniforms.sky.uCamBasis, false, this.basis);
+    gl.uniform1f(this.uniforms.sky.uTanHalfFov, Math.tan((this.fov * Math.PI) / 360));
+    gl.bindVertexArray(this.post.quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2. Central Supermassive Black Hole Event Horizon Sphere + Photon Ring (writes depth so back debris is cleanly eclipsed!)
+    // Note: createSphereMesh winds triangles clockwise, so FRONT faces outward -> cull FRONT to cull back hemisphere? Wait:
+    // CW outward triangles are BACK-facing in default CCW WebGL, so gl.cullFace(gl.FRONT) keeps the outer front hemisphere!
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.FRONT);
+    gl.useProgram(this.programs.bh);
+    const bhModel = mat4FromTRS(new Float32Array(16), [0, 0, 0], 0, 0, 3.05);
+    gl.uniformMatrix4fv(this.uniforms.bh.uModel, false, bhModel);
+    gl.uniformMatrix4fv(this.uniforms.bh.uViewProj, false, this.viewProj);
+    gl.uniform3fv(this.uniforms.bh.uCamPos, this.worldEye);
+    gl.uniform1f(this.uniforms.bh.uGlow, 0.55 + 0.95 * Math.min(1, this.state.phase * 1.4));
+    gl.bindVertexArray(this.bhSphere.vao);
+    gl.drawElements(gl.TRIANGLES, this.bhSphere.indexCount, this.bhSphere.indexType, 0);
+
+    // 3. Subtle Roche Limit Boundary Ring
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    if (this.state.showRocheRing) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.programs.orbit);
+      const rModel = mat4FromTRS(new Float32Array(16), [0, 0, 0], 0, 0, 9.2);
+      gl.uniformMatrix4fv(this.uniforms.orbit.uModel, false, rModel);
+      gl.uniformMatrix4fv(this.uniforms.orbit.uViewProj, false, this.viewProj);
+      gl.uniform3f(this.uniforms.orbit.uColor, 0.38, 0.72, 1.0);
+      gl.uniform1f(this.uniforms.orbit.uAlpha, 0.24);
+      gl.bindVertexArray(this.rocheRing.vao);
+      gl.drawArrays(gl.LINE_STRIP, 0, this.rocheRing.vertexCount);
+    }
+
+    // 4. 65,000 Hydrodynamic Spaghettified Stellar Debris Plasma Particles
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(this.programs.debris);
+    const du = this.uniforms.debris;
+    gl.uniformMatrix4fv(du.uViewProj, false, this.viewProj);
+    gl.uniform3fv(du.uCamPos, this.worldEye);
+    gl.uniform1f(du.uPhase, this.state.phase);
+    gl.uniform1f(du.uTime, this.simTime);
+    gl.uniform1f(du.uTidalStretch, this.state.tidalStretch);
+    gl.uniform1f(du.uStarTemp, this.state.starTemp);
+    gl.uniform1f(du.uShockGlow, this.state.shockGlow);
+    gl.uniform1f(du.uViewportHeight, this.post.renderHeight);
+
+    const drawCount = Math.floor(this.debrisMesh.count * q.countMult);
+    gl.bindVertexArray(this.debrisMesh.vao);
+    gl.drawArrays(gl.POINTS, 0, drawCount);
+
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+
+    this.post.finishAndComposite(
+      {
+        exposure: this.state.exposure,
+        bloomIntensity: this.state.bloomIntensity,
+        anamorphicFlare: this.state.anamorphicFlare,
+        chromaticAberration: this.state.chromaticAberration,
+        filmGrain: this.state.filmGrain,
+        bloomThreshold: 0.78,
+      },
+      realTime
+    );
+  }
+
+  getTelemetry(fps) {
+    const ph = this.state.phase;
+    let stage;
+    if (ph < 0.20) stage = '逼近洛希极限';
+    else if (ph < 0.42) stage = '潮汐撕裂 · 意大利面化';
+    else if (ph < 0.70) stage = '近心点激波自相交';
+    else stage = '偏心吸积盘 + 逃逸潮汐尾';
+
+    return [
+      { label: '当前阶段', value: stage, accent: ph >= 0.20 && ph <= 0.75 },
+      { label: '演化进度', value: `${Math.round(ph * 100)}%` },
+      { label: '模拟粒子', value: '65k 等离子体' },
+      { label: '恒星温度', value: `${Math.round(this.state.starTemp).toLocaleString()} K` },
+      { label: 'FPS', value: `${Math.round(fps)}` },
+    ];
+  }
+
+  getAudioParams() {
+    const peak = Math.sin(Math.min(1, this.state.phase) * Math.PI);
+    return {
+      mass: 1.1,
+      spin: 0.75,
+      diskDensity: 0.45 + peak * 0.9,
+      jetIntensity: 0.25 + peak * 0.45,
+      camDist: Math.max(8, this.distance * 0.42),
+    };
+  }
+}
+
+exports.TDEScene = TDEScene;
+
+};
+
+__modules["js/scenes/tde/data.js"] = function(exports, __require) {
+// Tidal Disruption Event (TDE) Catalog & Presets
+
+const TDE_DEFAULT_STATE = {
+  phase: 0.62,             // 0.0 (intact incoming star) -> 1.0 (full tidal accretion disk + unbound tail)
+  autoPlay: true,          // Smoothly evolves & loops the tidal disruption lifecycle
+  timeScale: 0.75,         // Playback speed
+  tidalStretch: 1.05,      // Spaghettification stream spread & shear intensity
+  starTemp: 4400,          // Stellar core plasma temperature (K)
+  shockGlow: 1.10,         // Pericenter & stream self-intersection relativistic shock flash
+  showRocheRing: true,     // Subtle dashed Roche Limit boundary circle
+  paused: false,
+  autoOrbit: true,
+  autoOrbitSpeed: 0.07,
+  exposure: 0.98,
+  bloomIntensity: 0.68,
+  anamorphicFlare: 0.65,
+  chromaticAberration: 0.18,
+  filmGrain: 0.10,
+  quality: 'high',
+};
+
+const TDE_PRESETS = {
+  sunlike: {
+    id: 'sunlike',
+    name: 'Sun-like Star TDE',
+    zhName: '类太阳恒星潮汐撕裂 (AT 2019qiz)',
+    badge: '1 M☉ · ROCHE DISRUPTION',
+    params: {
+      phase: 0.62,
+      tidalStretch: 1.05,
+      starTemp: 4400,
+      shockGlow: 1.10,
+      exposure: 0.98,
+      bloomIntensity: 0.68,
+    },
+    facts: {
+      star: '1.0 M☉ 类太阳 G 型主序星',
+      bhMass: '~10⁶ ~ 10⁷ M☉ 超大质量黑洞',
+      fate: '约 50% 物质落入吸积盘 · 50% 甩入星际空间',
+      peakLum: '峰值光度超越整个宿主星系 (X 射线 / 紫外耀发)',
+      desc: '当恒星轨道闯入黑洞洛希极限（Roche Limit）内，潮汐引力梯度瞬间撕碎恒星并将其「意大利面化」拉成炽热等离子体长流，近心点剧烈自相交激波迅速卷成耀眼的偏心吸积盘。',
+    },
+  },
+  redgiant: {
+    id: 'redgiant',
+    name: 'Red Giant Stripping',
+    zhName: '红巨星外包层潮汐剥离',
+    badge: 'RED GIANT · ENVELOPE STRIP',
+    params: {
+      phase: 0.56,
+      tidalStretch: 1.38,
+      starTemp: 3600,
+      shockGlow: 1.05,
+      exposure: 1.08,
+      bloomIntensity: 0.88,
+    },
+    facts: {
+      star: '蓬松红巨星 (半径可达太阳数十倍)',
+      bhMass: '~10⁷ M☉ 超大质量黑洞',
+      fate: '松散外层气体剧烈剥离，致密氦核可能幸存逃逸',
+      peakLum: '持续数年的缓慢红橙色潮汐吸积余晖',
+      desc: '红巨星由于包层极其蓬松，在距离黑洞更远的位置就率先越过洛希极限，绵长炽红的气体洪流被剥离缠绕成壮观的火焰丝带。',
+    },
+  },
+  bluegiant: {
+    id: 'bluegiant',
+    name: 'Blue Supergiant TDE',
+    zhName: '蓝超巨星极端高能撕裂',
+    badge: 'O-STAR · RELATIVISTIC FLARE',
+    params: {
+      phase: 0.68,
+      tidalStretch: 1.12,
+      starTemp: 15000,
+      shockGlow: 1.45,
+      exposure: 1.02,
+      bloomIntensity: 0.94,
+    },
+    facts: {
+      star: '大质量 O/B 型炽热蓝超巨星',
+      bhMass: '~5 × 10⁶ M☉ 旋转超大质量黑洞',
+      fate: '超爱丁顿极限吸积，触发相对论激波与强紫外/X 射线暴',
+      peakLum: '蓝白色高能电离吸积激波盘',
+      desc: '大质量高温蓝星坠入黑洞洛希极限，撕裂产生的超高速等离子体流在近心点发生强烈相对论进动自碰撞，释放出耀眼的蓝白色高能电离闪耀。',
+    },
+  },
+};
+
+exports.TDE_DEFAULT_STATE = TDE_DEFAULT_STATE;
+exports.TDE_PRESETS = TDE_PRESETS;
+
+};
+
+__modules["js/scenes/tde/shaders.js"] = function(exports, __require) {
+// 65,000-Particle GPU Tidal Disruption Event (TDE) Hydrodynamic Debris Generator & Shaders
+// Models continuous physical transition:
+//   Intact Star -> Roche Limit Crossing -> Spaghettification -> Pericenter Shock -> Bound Accretion Disk + Unbound Ejecta Tail
+
+function createTDEDebrisMesh(gl, count = 65000) {
+  let s = 20190919;
+  const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(Math.max(1e-7, rand()))) * Math.cos(Math.PI * 2 * rand());
+
+  // aInit: (localX, localY, localZ, bindingEnergy [-1 = tightly bound inner side, +1 = unbound outer tail])
+  // aMeta: (size, lum, seed, layer: 0=core/stream, 1=outer corona wisps)
+  const init = new Float32Array(count * 4);
+  const meta = new Float32Array(count * 4);
+
+  for (let i = 0; i < count; i++) {
+    // Sample spherical stellar interior (denser toward stellar core!)
+    const r = Math.pow(rand(), 0.58);
+    const th = rand() * Math.PI * 2;
+    const ph = Math.acos(2 * rand() - 1);
+    const lx = r * Math.sin(ph) * Math.cos(th);
+    const ly = r * Math.cos(ph);
+    const lz = r * Math.sin(ph) * Math.sin(th);
+
+    // Binding energy across the star diameter at Roche crossing:
+    // Particles on the side facing the BH (binding < 0) are gravitationally bound & wind into an accretion disk;
+    // Particles on the far side (binding > 0) gain orbital energy & escape along a sweeping hyperbolic tidal tail!
+    const binding = Math.max(-1.0, Math.min(1.0, lx * 0.85 + gauss() * 0.28));
+
+    const isWisp = rand() < 0.22;
+    const size = isWisp ? (2.2 + rand() * 3.0) : (0.85 + Math.pow(rand(), 2.8) * 2.2);
+    const lum = isWisp ? (0.16 + rand() * 0.25) : (0.45 + Math.pow(rand(), 2.4) * 2.4);
+
+    init[i * 4 + 0] = lx;
+    init[i * 4 + 1] = ly;
+    init[i * 4 + 2] = lz;
+    init[i * 4 + 3] = binding;
+
+    meta[i * 4 + 0] = size;
+    meta[i * 4 + 1] = lum;
+    meta[i * 4 + 2] = rand();
+    meta[i * 4 + 3] = isWisp ? 1.0 : 0.0;
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const iBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, iBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, init, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+
+  const mBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, mBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, meta, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+
+  gl.bindVertexArray(null);
+  return { vao, count };
+}
+
+// =============================================================================
+// 1. GPU Hydrodynamic TDE Spaghettification & Accretion Stream Vertex/Fragment Shaders
+// =============================================================================
+const TDE_DEBRIS_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec4 aInit; // (lx, ly, lz, binding [-1..+1])
+layout(location = 1) in vec4 aMeta; // (size, lum, seed, isWisp)
+
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform float uPhase;        // 0.0 (approaching intact star) -> 1.0 (full eccentric disk + unbound tail)
+uniform float uTime;         // continuous turbulence shimmer time
+uniform float uTidalStretch;
+uniform float uStarTemp;
+uniform float uShockGlow;
+uniform float uViewportHeight;
+
+out vec3 vColor;
+out float vIsWisp;
+
+// Physical Blackbody RGB from Kelvin
+vec3 blackbody(float kelvin) {
+  float t = clamp(kelvin, 1200.0, 28000.0) / 100.0;
+  vec3 c;
+  c.r = t <= 66.0 ? 1.0 : clamp(1.292936 * pow(t - 60.0, -0.13320476), 0.0, 1.0);
+  c.g = t <= 66.0 ? clamp(0.39008157 * log(max(t, 1.0)) - 0.63184144, 0.0, 1.0)
+                  : clamp(1.1298908 * pow(t - 60.0, -0.07551485), 0.0, 1.0);
+  c.b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : clamp(0.54320679 * log(max(t - 10.0, 1.0)) - 1.19625408, 0.0, 1.0));
+  return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+
+// Parabolic/Hyperbolic pericenter orbital trajectory around BH at origin (pericenter Rp = 5.4 along +X)
+vec3 pericenterOrbit(float s, float rp, float ecc) {
+  // True anomaly nu sweeping from incoming (-2.3 rad) through pericenter (0) to outgoing/winding (+nu)
+  float r = rp * (1.0 + ecc) / max(1.0 + ecc * cos(s), 0.14);
+  return vec3(cos(s) * r, 0.0, sin(s) * r);
+}
+
+void main() {
+  vec3 lpos = aInit.xyz;
+  float binding = aInit.w; // -1 = most tightly bound (falls in fastest), +1 = unbound escaping tail
+  float size = aMeta.x;
+  float lum = aMeta.y;
+  float seed = aMeta.z;
+  float isWisp = aMeta.w;
+
+  // Star center progresses from incoming (phase=0 -> s=-2.15) through Roche pericenter (phase=0.30 -> s=0.0)
+  // and continues orbiting & stretching through phase=1.0!
+  float disrupt = smoothstep(0.16, 0.36, uPhase);
+  float postPeri = max(uPhase - 0.28, 0.0);
+
+  vec3 pos;
+  float tempBoost = 1.0;
+  float shockFactor = 0.0;
+
+  if (binding < 0.05) {
+    // ---- BOUND STELLAR DEBRIS (52% of star): whips around pericenter & winds into blazing accretion torus! ----
+    float boundTight = clamp(-binding, 0.0, 1.0); // 1 = innermost plunge, 0 = loosely bound outer arc
+
+    // Before disruption: intact sphere riding incoming parabolic path
+    float sStar = mix(-2.05, 0.15, clamp(uPhase / 0.34, 0.0, 1.0));
+    vec3 starCenter = pericenterOrbit(sStar, 6.2, 0.96);
+    vec3 intactPos = starCenter + lpos * 1.95;
+
+    // After disruption: each fluid element winds around BH with angular speed depending on binding energy!
+    float wrapRate = (1.6 + 5.8 * boundTight) * uTidalStretch;
+    float sDebris = 0.15 + postPeri * wrapRate * 2.7 + lpos.x * 0.45 * disrupt;
+
+    // Circularization decay: radius relaxes smoothly from eccentric tidal loop toward a turbulent inner accretion ring!
+    float ecc = mix(0.86, 0.18 + 0.28 * (1.0 - boundTight), smoothstep(0.0, 0.65, postPeri * (0.6 + boundTight)));
+    float targetR = mix(4.8, 14.2, 1.0 - boundTight) + lpos.z * (1.1 + 2.4 * postPeri);
+    float rOrb = targetR * (1.0 + ecc * 0.45 * cos(sDebris * 0.92 + seed * 1.8));
+    rOrb = max(rOrb, 4.15); // Keep clean ISCO gap outside Event Horizon shadow
+
+    // Relativistic precession + vertical stream compression at pericenter & puffing into turbulent disk
+    float thickness = mix(0.32, 1.45, smoothstep(0.05, 0.60, postPeri)) * (0.4 + 0.6 * (1.0 - boundTight));
+    float ySwirl = lpos.y * thickness + sin(sDebris * 2.0 + seed * 6.28) * 0.35 * postPeri;
+
+    // Slight orbital swirl animation even when phase is paused at a dramatic frame
+    float liveSpin = uTime * (0.35 + 0.9 * boundTight) * smoothstep(0.25, 0.55, uPhase);
+    float ang = sDebris + liveSpin * 0.25;
+
+    vec3 streamPos = vec3(cos(ang) * rOrb, ySwirl, sin(ang) * rOrb);
+    pos = mix(intactPos, streamPos, disrupt);
+
+    // Self-intersection relativistic shock flash right where incoming & returning streams collide!
+    float shockDiff = (rOrb - 6.8) / 2.6;
+    float shockZone = exp(-(shockDiff * shockDiff)) * smoothstep(0.26, 0.52, uPhase);
+    shockFactor = shockZone * (0.65 + 0.35 * sin(sDebris * 3.0 - uTime * 3.5 + seed * 10.0));
+    tempBoost = mix(1.0, 1.65, shockZone) * (0.85 + 0.45 * boundTight);
+  } else {
+    // ---- UNBOUND TIDAL EJECTA TAIL (48% of star): flings outward into deep space in a glowing curved crescent! ----
+    float esc = clamp(binding, 0.0, 1.0);
+    float sStar = mix(-2.05, 0.15, clamp(uPhase / 0.34, 0.0, 1.0));
+    vec3 starCenter = pericenterOrbit(sStar, 6.2, 0.96);
+    vec3 intactPos = starCenter + lpos * 1.95;
+
+    // Sweeping hyperbolic escape arc curving dramatically away from pericenter
+    float tailGrow = postPeri * (1.0 + 1.55 * esc) * uTidalStretch;
+    float sTail = 0.15 + min(tailGrow * 2.15, 2.35);
+    float rTail = 6.2 + pow(max(tailGrow, 0.0), 1.38) * 28.0 + lpos.z * (0.9 + 2.8 * tailGrow);
+    float yTail = lpos.y * (0.5 + 2.1 * tailGrow) + sin(sTail * 3.0 + seed * 6.0) * 0.35 * tailGrow;
+
+    vec3 tailPos = vec3(cos(sTail) * rTail, yTail, sin(sTail) * rTail);
+    pos = mix(intactPos, tailPos, disrupt);
+
+    // Unbound debris cools dramatically from molten gold -> deep crimson-amber as it expands into space!
+    tempBoost = clamp(1.05 - tailGrow * 0.58, 0.34, 1.10);
+  }
+
+  gl_Position = uViewProj * vec4(pos, 1.0);
+
+  float dist = max(length(pos - uCamPos), 2.5);
+  float px = (size * uViewportHeight * (isWisp > 0.5 ? 0.14 : 0.095)) / dist;
+  gl_PointSize = clamp(px, isWisp > 0.5 ? 2.2 : 1.1, isWisp > 0.5 ? 14.0 : 8.5);
+
+  // Temperature-driven blackbody plasma color + incandescent golden-white shock highlight
+  vec3 bb = blackbody(uStarTemp * tempBoost);
+  vec3 shockCol = vec3(1.65, 1.18, 0.68) * shockFactor * uShockGlow * 0.55;
+  float fadeOuter = clamp(38.0 / (length(pos) + 14.0), 0.28, 1.25);
+  vColor = (bb * lum * fadeOuter * (isWisp > 0.5 ? 0.16 : 0.36) + shockCol * lum * 0.26);
+  vIsWisp = isWisp;
+}
+`;
+
+const TDE_DEBRIS_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vColor;
+in float vIsWisp;
+out vec4 fragColor;
+
+void main() {
+  vec2 uv = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(uv, uv);
+  if (r2 >= 1.0) discard;
+  float r = sqrt(r2);
+
+  float g = vIsWisp > 0.5
+    ? exp(-r2 * 3.8) * smoothstep(1.0, 0.2, r)
+    : (exp(-r2 * 15.0) + exp(-r * 4.0) * 0.35) * smoothstep(1.0, 0.7, r);
+
+  fragColor = vec4(vColor * g, 1.0);
+}
+`;
+
+// =============================================================================
+// 2. Central Supermassive Black Hole Shadow + Razor-Thin Photon Ring Sphere Shader
+// =============================================================================
+const TDE_BH_VERT = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+
+uniform mat4 uModel;
+uniform mat4 uViewProj;
+
+out vec3 vWorldPos;
+out vec3 vWorldNorm;
+
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  // Unit sphere centered at origin: local aPos is the exact outward normal!
+  vWorldNorm = normalize(aPos);
+  gl_Position = uViewProj * wp;
+}
+`;
+
+const TDE_BH_FRAG = `#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vWorldNorm;
+out vec4 fragColor;
+
+uniform vec3 uCamPos;
+uniform float uGlow;
+
+void main() {
+  vec3 N = normalize(vWorldNorm);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+  // Pitch-black Event Horizon shadow interior + razor-thin blazing amber-gold relativistic Photon Ring!
+  float rim = pow(max(1.0 - ndv, 0.0), 8.5);
+  float innerRing = pow(max(1.0 - ndv, 0.0), 18.0);
+  vec3 photonRing = (vec3(2.2, 0.92, 0.25) * rim + vec3(2.8, 2.1, 1.2) * innerRing) * uGlow;
+  fragColor = vec4(photonRing, 1.0);
+}
+`;
+
+exports.TDE_DEBRIS_VERT = TDE_DEBRIS_VERT;
+exports.TDE_DEBRIS_FRAG = TDE_DEBRIS_FRAG;
+exports.TDE_BH_VERT = TDE_BH_VERT;
+exports.TDE_BH_FRAG = TDE_BH_FRAG;
+exports.createTDEDebrisMesh = createTDEDebrisMesh;
+
+};
+
 __modules["js/audio.js"] = function(exports, __require) {
 // Procedural WebAudio Deep-Space Gravitational Soundscape
 // Generates an organic Hans-Zimmer-inspired dark harmonic drone + sub-bass rumble
@@ -12069,6 +14538,85 @@ const SOLAR_CONTROLS = {
   ],
 };
 
+const PULSAR_TABS = [
+  { id: 'magneto', label: '脉冲星磁层' },
+  { id: 'optics',  label: '光学设置' },
+];
+
+const PULSAR_CONTROLS = {
+  magneto: [
+    { type: 'button', action: 'alignPulsarBeam', label: '✦ 对齐灯塔扫射视角 (观测脉冲峰值)' },
+    { type: 'slider', key: 'spinSpeed',       label: '视觉自转速率 (Spin)',        min: 0.05, max: 3.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'obliquity',       label: '磁轴倾角 α (Obliquity)',     min: 0,    max: 80,  step: 1,    fmt: (v) => `${Math.round(v)}°` },
+    { type: 'slider', key: 'beamIntensity',   label: '同步辐射灯塔光束 (Beams)',    min: 0.0,  max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'fieldDensity',    label: '3D 磁偶极子力线亮度',         min: 0.0,  max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'nebulaIntensity', label: '脉冲星风星云环 (PWN)',       min: 0.0,  max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.8, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.6, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.5, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
+const NEBULA_TABS = [
+  { id: 'volume', label: '星云与波段' },
+  { id: 'optics', label: '光学设置' },
+];
+
+const NEBULA_CONTROLS = {
+  volume: [
+    {
+      type: 'segmented',
+      key: 'palette',
+      label: '多波段光谱渲染 (Spectral Band)',
+      options: [
+        { value: 0, label: 'Hubble SHO' },
+        { value: 1, label: 'Hα / O-III' },
+        { value: 2, label: 'JWST 红外' },
+      ],
+    },
+    { type: 'slider', key: 'density',         label: '星际气体光学密度 (Density)', min: 0.35, max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'turbulence',      label: '冲击波丝状湍流 (Turbulence)',min: 0.45, max: 1.8, step: 0.02, fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'ionization',      label: '紫外电离发光强度',           min: 0.35, max: 2.0, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'expansionSpeed',  label: '星云膨胀流动速率',           min: 0.0,  max: 3.0, step: 0.05, fmt: (v) => `${v.toFixed(2)}×` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.8, step: 0.02, fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.5, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.3, step: 0.02, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
+const TDE_TABS = [
+  { id: 'tde',    label: '潮汐撕裂演化' },
+  { id: 'optics', label: '光学设置' },
+];
+
+const TDE_CONTROLS = {
+  tde: [
+    { type: 'toggle', key: 'autoPlay',        label: '自动循环演进撕裂过程' },
+    { type: 'toggle', key: 'showRocheRing',   label: '显示洛希极限边界 (Roche Limit)' },
+    { type: 'button', action: 'replayTDE',    label: '✦ 从头重播撕裂全过程' },
+    { type: 'slider', key: 'phase',           label: '演化时间轴 (手动拖动定格)',   min: 0.0,  max: 1.0,   step: 0.005, fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'timeScale',       label: '演进播放速率 (Time Scale)',   min: 0.1,  max: 2.5,   step: 0.05,  fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'tidalStretch',    label: '潮汐拉伸剪切强度',            min: 0.55, max: 1.8,   step: 0.02,  fmt: (v) => `${v.toFixed(2)}×` },
+    { type: 'slider', key: 'starTemp',        label: '恒星等离子体温度 (Temp)',     min: 2800, max: 20000, step: 100,   fmt: (v) => `${Math.round(v).toLocaleString()} K` },
+    { type: 'slider', key: 'shockGlow',       label: '近心点激波闪耀 (Shock)',      min: 0.0,  max: 2.0,   step: 0.02,  fmt: (v) => `${Math.round(v * 100)}%` },
+  ],
+  optics: [
+    { type: 'toggle', key: 'autoOrbit',       label: '相机自动环绕 (Auto-Orbit)' },
+    { type: 'slider', key: 'exposure',        label: '电影曝光 (Exposure)',        min: 0.55, max: 1.8,   step: 0.02,  fmt: (v) => `${v.toFixed(2)} EV` },
+    { type: 'slider', key: 'bloomIntensity',  label: 'HDR 辉光 (Bloom)',           min: 0.0,  max: 1.5,   step: 0.02,  fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'slider', key: 'anamorphicFlare', label: '宽银幕炫光 (Anamorphic)',    min: 0.0,  max: 1.4,   step: 0.02,  fmt: (v) => `${Math.round(v * 100)}%` },
+    { type: 'quality' },
+  ],
+};
+
 class UIController {
   constructor(callbacks) {
     this.cb = callbacks;
@@ -12095,7 +14643,8 @@ class UIController {
       const btn = document.createElement('button');
       btn.className = 'scene-pill';
       btn.dataset.scene = item.id;
-      btn.innerHTML = `<span class="scene-pill-icon">${item.icon}</span><span>${item.name}</span>`;
+      btn.title = `${item.name} · ${item.enName}`;
+      btn.innerHTML = `<span class="scene-pill-icon">${item.icon}</span><span>${item.shortName || item.name}</span>`;
       btn.addEventListener('click', () => this.cb.onSwitchScene(item.id));
       bar.appendChild(btn);
     }
@@ -12103,8 +14652,8 @@ class UIController {
     const atlasBtn = document.createElement('button');
     atlasBtn.className = 'scene-pill atlas-open-btn';
     atlasBtn.id = 'btn-open-atlas';
-    atlasBtn.innerHTML = '<span>✦ 天体图谱</span>';
-    atlasBtn.title = '查看已上线与规划中的天体模拟场景';
+    atlasBtn.innerHTML = '<span>✦ 图谱</span>';
+    atlasBtn.title = '查看全部天体物理模拟场景图谱';
     atlasBtn.addEventListener('click', () => this.toggleAtlasModal(true));
     bar.appendChild(atlasBtn);
   }
@@ -12177,12 +14726,18 @@ class UIController {
       : sceneId === 'solarsystem' ? SOLAR_TABS
       : sceneId === 'constellations' ? CONSTELLATION_TABS
       : sceneId === 'galaxy' ? GALAXY_TABS
-      : UNIVERSE_TABS;
+      : sceneId === 'universe' ? UNIVERSE_TABS
+      : sceneId === 'pulsar' ? PULSAR_TABS
+      : sceneId === 'nebula' ? NEBULA_TABS
+      : TDE_TABS;
     const specMap = sceneId === 'blackhole' ? BLACKHOLE_CONTROLS
       : sceneId === 'solarsystem' ? SOLAR_CONTROLS
       : sceneId === 'constellations' ? CONSTELLATION_CONTROLS
       : sceneId === 'galaxy' ? GALAXY_CONTROLS
-      : UNIVERSE_CONTROLS;
+      : sceneId === 'universe' ? UNIVERSE_CONTROLS
+      : sceneId === 'pulsar' ? PULSAR_CONTROLS
+      : sceneId === 'nebula' ? NEBULA_CONTROLS
+      : TDE_CONTROLS;
     this.activeTab = tabs[0].id;
     this._rebuildDrawer(tabs, specMap);
 
@@ -12215,12 +14770,30 @@ class UIController {
       this.updateGalaxyLandmarkUI(scene.getFocusedLandmark());
       document.getElementById('controls-hint').innerHTML =
         '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放可无缝切换太阳系 / 宇宙网</span>';
-    } else {
+    } else if (sceneId === 'universe') {
       moonDock.style.display = 'none';
       this._buildUniverseDock(scene.getStops(), scene.focusedId);
       this.updateUniverseStopUI(scene.getFocusedStop());
       document.getElementById('controls-hint').innerHTML =
         '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮拉近可无缝进入银河系</span>';
+    } else if (sceneId === 'pulsar') {
+      moonDock.style.display = 'none';
+      this._buildPulsarDock(scene.getPresets(), scene.activePresetId);
+      this.updatePulsarUI(scene.getActivePreset());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>Space 暂停</span>';
+    } else if (sceneId === 'nebula') {
+      moonDock.style.display = 'none';
+      this._buildNebulaDock(scene.getPresets(), scene.activePresetId);
+      this.updateNebulaUI(scene.getActivePreset());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键穿行 3D 星云</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>右侧切换多波段光谱</span>';
+    } else {
+      moonDock.style.display = 'none';
+      this._buildTDEDock(scene.getPresets(), scene.activePresetId);
+      this.updateTDEUI(scene.getActivePreset());
+      document.getElementById('controls-hint').innerHTML =
+        '<span>左键环绕</span> · <span>中键平移</span> · <span>滚轮缩放</span> · <span>右侧时间轴可拖动定格任意瞬间</span>';
     }
 
     this.syncFromState();
@@ -12296,6 +14869,28 @@ class UIController {
           });
           pane.appendChild(group);
           this.controls.set(spec.key, { type: 'slider', input, valEl, fmt: spec.fmt });
+        } else if (spec.type === 'segmented') {
+          const sGroup = document.createElement('div');
+          sGroup.className = 'quality-group';
+          const btnsHtml = spec.options
+            .map((opt) => `<button data-seg-val="${opt.value}">${opt.label}</button>`)
+            .join('');
+          sGroup.innerHTML = `
+            <span class="control-label">${spec.label}</span>
+            <div class="segmented-control">${btnsHtml}</div>
+          `;
+          const buttons = Array.from(sGroup.querySelectorAll('button'));
+          buttons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const raw = btn.dataset.segVal;
+              const parsed = Number.isNaN(Number(raw)) ? raw : Number(raw);
+              this.activeState[spec.key] = parsed;
+              buttons.forEach((b) => b.classList.toggle('active', b === btn));
+              this.cb.onParamChange(spec.key, parsed);
+            });
+          });
+          pane.appendChild(sGroup);
+          this.controls.set(spec.key, { type: 'segmented', buttons });
         } else if (spec.type === 'quality') {
           const qGroup = document.createElement('div');
           qGroup.className = 'quality-group';
@@ -12524,6 +15119,146 @@ class UIController {
     document.getElementById('btn-solar-overview').textContent = '切换至银河系';
   }
 
+  _buildPulsarDock(presets, activeId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    presets.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${p.id === activeId ? 'active' : ''}`;
+      btn.dataset.pulsar = p.id;
+      btn.textContent = p.name;
+      btn.title = `${p.name} · ${p.zhName}`;
+      btn.addEventListener('click', () => this.cb.onSelectPulsarPreset(p.id));
+      bar.appendChild(btn);
+    });
+  }
+
+  updatePulsarUI(p) {
+    if (this.activeSceneId !== 'pulsar' || !p) return;
+    document.getElementById('preset-subtitle').textContent = `${p.name} · ${p.zhName}`;
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.pulsar === p.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.remove('is-surface-active');
+    document.getElementById('sc-title').textContent = p.name;
+    document.getElementById('sc-badge').textContent = p.badge;
+    document.getElementById('sc-desc').textContent = p.facts.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '自转周期';
+      stats[1].querySelector('span').textContent = '表面磁场强度';
+      stats[2].querySelector('span').textContent = '星体尺度';
+      stats[3].querySelector('span').textContent = '距离与方位';
+    }
+    document.getElementById('sc-temp').textContent = p.facts.period;
+    document.getElementById('sc-diam').textContent = p.facts.bfield;
+    document.getElementById('sc-atmos').textContent = p.facts.radius;
+    document.getElementById('sc-period').textContent = p.facts.distance;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = '✦ 对齐灯塔脉冲扫射视角';
+    primaryBtn.classList.remove('active');
+    document.getElementById('btn-solar-overview').textContent = '重置视角';
+  }
+
+  _buildNebulaDock(presets, activeId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    presets.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${p.id === activeId ? 'active' : ''}`;
+      btn.dataset.nebula = p.id;
+      btn.textContent = p.name;
+      btn.title = `${p.name} · ${p.zhName}`;
+      btn.addEventListener('click', () => this.cb.onSelectNebulaPreset(p.id));
+      bar.appendChild(btn);
+    });
+  }
+
+  updateNebulaUI(p) {
+    if (this.activeSceneId !== 'nebula' || !p) return;
+    document.getElementById('preset-subtitle').textContent = `${p.name} · ${p.zhName}`;
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.nebula === p.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.remove('is-surface-active');
+    document.getElementById('sc-title').textContent = p.name;
+    document.getElementById('sc-badge').textContent = p.badge;
+    document.getElementById('sc-desc').textContent = p.facts.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '星云类型';
+      stats[1].querySelector('span').textContent = '物理尺度';
+      stats[2].querySelector('span').textContent = '能源机制';
+      stats[3].querySelector('span').textContent = '距离与星座';
+    }
+    document.getElementById('sc-temp').textContent = p.facts.type;
+    document.getElementById('sc-diam').textContent = p.facts.diameter;
+    document.getElementById('sc-atmos').textContent = p.facts.engine;
+    document.getElementById('sc-period').textContent = p.facts.distance;
+
+    const palLabels = ['Hubble SHO', '自然 Hα / O-III', 'JWST 红外'];
+    const curPal = palLabels[Math.round(this.activeState?.palette || 0)] || palLabels[0];
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = `✦ 切换波段 · 当前 ${curPal}`;
+    primaryBtn.classList.remove('active');
+    document.getElementById('btn-solar-overview').textContent = '重置视角';
+  }
+
+  _buildTDEDock(presets, activeId) {
+    const bar = document.getElementById('preset-bar');
+    bar.innerHTML = '';
+    presets.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.className = `preset-btn ${p.id === activeId ? 'active' : ''}`;
+      btn.dataset.tde = p.id;
+      btn.textContent = p.name;
+      btn.title = `${p.name} · ${p.zhName}`;
+      btn.addEventListener('click', () => this.cb.onSelectTDEPreset(p.id));
+      bar.appendChild(btn);
+    });
+  }
+
+  updateTDEUI(p) {
+    if (this.activeSceneId !== 'tde' || !p) return;
+    document.getElementById('preset-subtitle').textContent = `${p.name} · ${p.zhName}`;
+    document.querySelectorAll('#preset-bar .preset-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tde === p.id);
+    });
+
+    const card = document.getElementById('surface-card');
+    card.style.display = 'flex';
+    card.classList.add('is-surface-active');
+    document.getElementById('sc-title').textContent = p.name;
+    document.getElementById('sc-badge').textContent = p.badge;
+    document.getElementById('sc-desc').textContent = p.facts.desc;
+
+    const stats = card.querySelectorAll('.sc-stat');
+    if (stats.length >= 4) {
+      stats[0].querySelector('span').textContent = '被撕裂恒星';
+      stats[1].querySelector('span').textContent = '中心黑洞质量';
+      stats[2].querySelector('span').textContent = '物质最终命运';
+      stats[3].querySelector('span').textContent = '高能辐射特征';
+    }
+    document.getElementById('sc-temp').textContent = p.facts.star;
+    document.getElementById('sc-diam').textContent = p.facts.bhMass;
+    document.getElementById('sc-atmos').textContent = p.facts.fate;
+    document.getElementById('sc-period').textContent = p.facts.peakLum;
+
+    const primaryBtn = document.getElementById('btn-surface-skim');
+    primaryBtn.textContent = '✦ 从头重播潮汐撕裂全过程';
+    primaryBtn.classList.remove('active');
+    document.getElementById('btn-solar-overview').textContent = '重置视角';
+  }
+
   showScaleToast(text) {
     const el = document.getElementById('scale-warp-toast');
     if (!el) return;
@@ -12606,6 +15341,24 @@ class UIController {
     });
   }
 
+  syncSingleControl(key) {
+    if (!this.activeState) return;
+    const ctrl = this.controls.get(key);
+    const val = this.activeState[key];
+    if (!ctrl || val === undefined) return;
+    if (ctrl.type === 'slider') {
+      ctrl.input.value = val;
+      ctrl.valEl.textContent = ctrl.fmt(val);
+      this._updateRangeFill(ctrl.input);
+    } else if (ctrl.type === 'toggle') {
+      ctrl.input.checked = !!val;
+    } else if (ctrl.type === 'segmented') {
+      ctrl.buttons.forEach((b) => {
+        b.classList.toggle('active', String(val) === b.dataset.segVal);
+      });
+    }
+  }
+
   syncFromState() {
     if (!this.activeState) return;
     for (const [key, ctrl] of this.controls.entries()) {
@@ -12617,6 +15370,10 @@ class UIController {
         this._updateRangeFill(ctrl.input);
       } else if (ctrl.type === 'toggle') {
         ctrl.input.checked = !!val;
+      } else if (ctrl.type === 'segmented') {
+        ctrl.buttons.forEach((b) => {
+          b.classList.toggle('active', String(val) === b.dataset.segVal);
+        });
       }
     }
     this._syncQualityButtons();
@@ -12727,6 +15484,7 @@ const COSMIC_ATLAS = [
   {
     id: 'blackhole',
     name: '黑洞视界',
+    shortName: '黑洞',
     enName: 'EVENT HORIZON',
     badge: 'KERR · GR RAYTRACING',
     category: '极端致密天体',
@@ -12738,6 +15496,7 @@ const COSMIC_ATLAS = [
   {
     id: 'solarsystem',
     name: '太阳系',
+    shortName: '太阳系',
     enName: 'SOLAR SYSTEM',
     badge: 'HELIOCENTRIC · SURFACE LOD',
     category: '恒星与行星系统',
@@ -12749,68 +15508,74 @@ const COSMIC_ATLAS = [
   {
     id: 'constellations',
     name: '星座星图',
+    shortName: '星座',
     enName: 'CONSTELLATIONS',
     badge: 'J2000 · 3D STAR DEPTH',
     category: '实测天球与星图百科',
     status: 'active',
     icon: '☆',
     accent: '#f7c96e',
-    summary: '基于真实 J2000 天球坐标收录 16 座经典星座（猎户、北斗、北极星、天狼星、夏季大三角、黄道与南十字），支持一键展开恒星真实光年 3D 景深。',
+    summary: '基于真实 J2000 天球坐标收录 16 座经典星座（Orion、Ursa Major、Scorpius、Crux 等），支持一键展开恒星真实光年 3D 景深。',
   },
   {
     id: 'galaxy',
     name: '银河系',
+    shortName: '银河系',
     enName: 'MILKY WAY',
     badge: 'SBbc · 155K STARS',
     category: '星系尺度',
     status: 'active',
     icon: '✺',
     accent: '#7da6ff',
-    summary: '15.5 万颗恒星密度波四主旋臂、中央恒星棒与银心人马座 A*、暗尘埃裂带、H-II 星云、球状星团与大小麦哲伦云。',
+    summary: '15.5 万颗恒星密度波四主旋臂、中央恒星棒与银心 Sagittarius A*、暗尘埃裂带、H-II 星云、球状星团与大小麦哲伦云。',
   },
   {
     id: 'universe',
     name: '可观测宇宙',
+    shortName: '宇宙网',
     enName: 'OBSERVABLE UNIVERSE',
     badge: '93 GLY · COSMIC WEB',
     category: '宇宙大尺度结构',
     status: 'active',
     icon: '◌',
     accent: '#9f85ff',
-    summary: '从本星系群（银河系、仙女座 M31、M87、草帽星系）到拉尼亚凯亚超星系团引力流线、史隆长城、牧夫巨洞与 930 亿光年暗物质宇宙网及 CMB 视界。',
+    summary: '从本星系群（银河系、Andromeda M31、M87、Sombrero）到 Laniakea 超星系团引力流线、Sloan Great Wall、Boötes Void 与 930 亿光年暗物质宇宙网及 CMB 视界。',
   },
   {
     id: 'pulsar',
     name: '脉冲星磁层',
+    shortName: '脉冲星',
     enName: 'PULSAR MAGNETOSPHERE',
-    badge: 'COMING SOON',
+    badge: '30–716 Hz · MAGNETOSPHERE',
     category: '极端致密天体',
-    status: 'planned',
+    status: 'active',
     icon: '✦',
     accent: '#a78bfa',
-    summary: '毫秒级高速自转中子星、磁偶极子磁力线与周期性扫过视角的同步辐射灯塔光束。',
+    summary: '高速自转中子星、倾斜 3D 磁偶极子磁力线、同步辐射灯塔光束与钱德拉 X 射线脉冲星风星云（Crab Pulsar / Millisecond / Magnetar）。',
   },
   {
     id: 'nebula',
     name: '超新星与发射星云',
+    shortName: '星云',
     enName: 'SUPERNOVA & NEBULA',
-    badge: 'COMING SOON',
+    badge: 'VOLUMETRIC · M1 / M16 / M57',
     category: '星际介质结构',
-    status: 'planned',
+    status: 'active',
     icon: '☁',
     accent: '#fb7185',
-    summary: '体积光线步进模拟创生之柱、蟹状星云冲击波壳层与多波段电离气体云。',
+    summary: '实时 3D 体积光线步进模拟 Crab Nebula (M1)、Pillars of Creation (M16) 与 Ring Nebula (M57)，支持 Hubble SHO / Hα-OIII / JWST 红外多波段切换。',
   },
   {
     id: 'tde',
     name: '潮汐撕裂事件',
+    shortName: '潮汐撕裂',
     enName: 'TIDAL DISRUPTION',
-    badge: 'COMING SOON',
+    badge: '65K PARTICLES · ROCHE LIMIT',
     category: '高能天体物理',
-    status: 'planned',
+    status: 'active',
     icon: '☄',
     accent: '#38bdf8',
-    summary: '恒星掠过黑洞洛希极限时被强潮汐力撕碎并缠绕形成炽热潮汐吸积流的动态过程。',
+    summary: '6.5 万流体粒子模拟恒星闯入超大质量黑洞 Roche Limit 后被「意大利面化」撕碎、激波自相交卷成偏心吸积盘并甩出逃逸潮汐尾的全过程。',
   },
 ];
 
